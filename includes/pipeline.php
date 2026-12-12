@@ -90,9 +90,10 @@ class Pipeline
      * can be serialized to the database.
      *
      * @param string $resourceKey Resource Key
+     * @param string $licenseKey License Key, or empty for none
      * @return array an array containing pipeline and engines
      */
-    public static function make_pipeline($resourceKey)
+    public static function make_pipeline($resourceKey, $licenseKey = '')
     {
         // Prepare PipelineBuilder and add the JavaScript settings for the
         // JavaScriptBuilder, in this case an endpoint to call back to
@@ -113,11 +114,17 @@ class Pipeline
         $error = null;
 
         try {
-            $cloud = new CloudRequestEngine([
+            $settings = [
                 'resourceKey'        => $resourceKey,
                 'httpClient'         => new FiftyOneDegreesWpHttpClient(),
                 'cloudRequestOrigin' => FiftyOneDegreesWpHttpClient::defaultOrigin(),
-            ]);
+            ];
+            // The License Key lets the engine redeem a sealed Human
+            // Confidence result. The engine sends it with every call.
+            if (is_string($licenseKey) && trim($licenseKey) !== '') {
+                $settings['licenseKey'] = $licenseKey;
+            }
+            $cloud = new CloudRequestEngine($settings);
             // Entitlement map advertised by the cloud for this Resource Key:
             // [engine => [propertyName => meta]]. Cached separately because
             // optional engines (e.g. fodid) may be filtered out of the runtime

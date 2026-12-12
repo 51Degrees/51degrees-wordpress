@@ -79,6 +79,21 @@
             </tr>
             <tr>
                 <th scope="row">
+                    <label for="<?php echo Options::LICENSE_KEY; ?>">License Key</label>
+                </th>
+                <td>
+                    <input name="<?php echo Options::LICENSE_KEY; ?>" type="password" id="<?php echo Options::LICENSE_KEY; ?>" value="<?php echo esc_attr(get_option(Options::LICENSE_KEY, ''));?>" class="regular-text" autocomplete="off">
+                    <p class="description">
+                        Optional. With a License Key valid for Human Confidence,
+                        and a Resource Key that includes HumanConfidence, the
+                        plugin gives each visitor's HumanConfidence and
+                        HumanConfidenceSource. The License Key stays on this
+                        server and never reaches a page.
+                    </p>
+                </td>
+            </tr>
+            <tr>
+                <th scope="row">
                     <label for="<?php echo Options::PIPELINE_ENABLE; ?>">Device Detection</label>
                 </th>
                 <td>

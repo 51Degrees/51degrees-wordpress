@@ -40,6 +40,12 @@ class Options
     const RESOURCE_KEY = "fiftyonedegrees_resource_key";
 
     /**
+     * Key for storing the License Key the pipeline redeems Human Confidence
+     * with. It never reaches a page.
+     */
+    const LICENSE_KEY = "fiftyonedegrees_license_key";
+
+    /**
      * Key for storing a flag indicating whether the Resource Key
      * option has been updated.
      */

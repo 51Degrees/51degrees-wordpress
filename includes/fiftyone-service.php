@@ -197,6 +197,8 @@ class FiftyoneService {
         // This is the Resource Key set by the user to be used to access
         // cloud services.
         add_option(Options::RESOURCE_KEY);
+        // The License Key, which redeems Human Confidence.
+        add_option(Options::LICENSE_KEY, '');
 
         // Robots.txt settings
         add_option(Options::ROBOTS_ENABLE, 'off');
@@ -214,6 +216,14 @@ class FiftyoneService {
             Options::GROUP_KEY,
             Options::RESOURCE_KEY,
             ['sanitize_callback' => array($this, 'fiftyonedegrees_sanitize_resource_key')]);
+        register_setting(
+            Options::GROUP_KEY,
+            Options::LICENSE_KEY,
+            [
+                'type' => 'string',
+                'sanitize_callback' => array($this, 'fiftyonedegrees_sanitize_license_key'),
+                'default' => '',
+            ]);
 
         // Suspicious activity detection settings.
         add_option(Options::SUSPICIOUS_ENABLE, 'off');
@@ -493,6 +503,20 @@ class FiftyoneService {
      */
     function fiftyonedegrees_update_option($option, $old_value, $new_value) {
 
+        // A new License Key changes what the pipeline sends, so the pipeline
+        // is built again with it. The option still holds the old value here.
+        if ($option === Options::LICENSE_KEY && $old_value !== $new_value) {
+            if (session_status() === PHP_SESSION_ACTIVE &&
+                isset($_SESSION["fiftyonedegrees_data"])) {
+                unset($_SESSION["fiftyonedegrees_data"]);
+            }
+            update_option(Options::SESSION_INVALIDATED, time());
+            $resource_key = get_option(Options::RESOURCE_KEY);
+            if (!empty($resource_key)) {
+                self::build_and_save_pipeline($resource_key, $new_value);
+            }
+        }
+
         if ($option === Options::RESOURCE_KEY) {
 
             // Remove the cached flowdata from the session.
@@ -566,6 +590,26 @@ class FiftyoneService {
         if ($option === Options::RESOURCE_KEY && $value) {
             self::build_and_save_pipeline($value);
         }
+        if ($option === Options::LICENSE_KEY && $value) {
+            $resource_key = get_option(Options::RESOURCE_KEY);
+            if (!empty($resource_key)) {
+                self::build_and_save_pipeline($resource_key, $value);
+            }
+        }
+    }
+
+    /**
+     * register_setting sanitize_callback for the License Key. A key is one
+     * line of text, so tags, line breaks and surrounding spaces are removed.
+     *
+     * @param mixed $value the submitted License Key
+     * @return string the value to keep
+     */
+    static function fiftyonedegrees_sanitize_license_key($value) {
+        if (!is_string($value)) {
+            return '';
+        }
+        return trim(sanitize_text_field($value));
     }
 
     /**
@@ -589,7 +633,7 @@ class FiftyoneService {
     }
 
     // On error: leave PIPELINE alone, record error string for setup.php.
-    private static function build_and_save_pipeline($resource_key) {
+    private static function build_and_save_pipeline($resource_key, $license_key = null) {
         // Empty key: nothing to validate. Drop all cached state so the setup
         // tab renders clean (no stale red box from a previous failed save).
         if (empty($resource_key)) {
@@ -598,7 +642,10 @@ class FiftyoneService {
             return;
         }
 
-        $pipeline = Pipeline::make_pipeline($resource_key);
+        if ($license_key === null) {
+            $license_key = get_option(Options::LICENSE_KEY, '');
+        }
+        $pipeline = Pipeline::make_pipeline($resource_key, (string) $license_key);
 
         if ($pipeline && !isset($pipeline['error'])) {
             update_option(Options::PIPELINE, $pipeline);
@@ -1337,6 +1384,7 @@ class FiftyoneService {
 
     public function delete_pipeline_options() {
         delete_option(Options::RESOURCE_KEY);
+        delete_option(Options::LICENSE_KEY);
         delete_option(Options::PIPELINE);
         delete_option(Options::PIPELINE_ENABLE);
         delete_option(Options::SESSION_INVALIDATED);

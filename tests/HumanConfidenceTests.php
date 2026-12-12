@@ -19,6 +19,7 @@
 require_once(__DIR__ . "/../options.php");
 require_once(__DIR__ . "/../includes/wp-http-client.php");
 require_once(__DIR__ . "/../includes/pipeline.php");
+require_once(__DIR__ . "/../includes/fiftyone-service.php");
 
 use fiftyone\pipeline\cloudrequestengine\CloudEngine;
 use fiftyone\pipeline\cloudrequestengine\DerivedCloudEngine;
@@ -69,9 +70,12 @@ class HumanConfidenceTests extends TestCase {
      * given, and each JSON call is answered by the function given.
      */
     private function cloud(array $products, callable $answer) {
+        // Patchwork binds the function to the client, so the calls are
+        // recorded through a reference.
+        $calls = &$this->calls;
         Patchwork\redefine(
             'FiftyOneDegreesWpHttpClient::makeCloudRequest',
-            function ($type, $url, $content, $origin) use ($products, $answer) {
+            function ($type, $url, $content, $origin) use ($products, $answer, &$calls) {
                 if (stripos($url, 'accessibleProperties') !== false) {
                     $json = [];
                     foreach ($products as $product => $names) {
@@ -88,7 +92,7 @@ class HumanConfidenceTests extends TestCase {
                         '"query.client-ip"]';
                 }
                 parse_str((string) $content, $fields);
-                $this->calls[] = $fields;
+                $calls[] = $fields;
                 return $answer($fields);
             }
         );
@@ -137,5 +141,126 @@ class HumanConfidenceTests extends TestCase {
         $this->assertSame('False', Pipeline::get('device', 'ismobile'));
         $this->assertStringNotContainsString(self::SEALED,
             json_encode(Pipeline::getJSON()));
+    }
+
+    public function testMakePipeline_SendsTheLicenseKeyWhenGiven() {
+        $this->cloud(self::products(), function () {
+            return '{"device": {"ismobile": "False"}}';
+        });
+        $built = Pipeline::make_pipeline('resource_key', 'license_key');
+        $flowData = $built['pipeline']->createFlowData();
+        $flowData->evidence->set('header.user-agent', 'agent');
+        $flowData->process();
+
+        $this->assertSame('license_key', end($this->calls)['license']);
+    }
+
+    public function testMakePipeline_SendsNoLicenseKeyWithoutOne() {
+        $this->cloud(self::products(), function () {
+            return '{"device": {"ismobile": "False"}}';
+        });
+        foreach (['', '  '] as $licenseKey) {
+            $built = Pipeline::make_pipeline('resource_key', $licenseKey);
+            $flowData = $built['pipeline']->createFlowData();
+            $flowData->evidence->set('header.user-agent', 'agent');
+            $flowData->process();
+
+            $this->assertArrayNotHasKey('license', end($this->calls));
+        }
+    }
+
+    public function testLicenseKeySetting_IsRegisteredInTheSetupGroup() {
+        $registered = [];
+        Functions\when('add_option')->justReturn(null);
+        Functions\when('register_setting')->alias(
+            function ($group, $option, $args = []) use (&$registered) {
+                $registered[$option] = [$group, $args];
+            });
+
+        (new FiftyoneService())->fiftyonedegrees_register_settings();
+
+        $this->assertArrayHasKey(Options::LICENSE_KEY, $registered);
+        list($group, $args) = $registered[Options::LICENSE_KEY];
+        $this->assertSame(Options::GROUP_KEY, $group);
+        $this->assertIsCallable($args['sanitize_callback']);
+    }
+
+    public function testLicenseKeySetting_IsSanitized() {
+        Functions\when('sanitize_text_field')->alias(function ($value) {
+            return strip_tags($value);
+        });
+
+        $this->assertSame('license_key',
+            FiftyoneService::fiftyonedegrees_sanitize_license_key(
+                " <b>license_key</b> "));
+        $this->assertSame('',
+            FiftyoneService::fiftyonedegrees_sanitize_license_key(null));
+    }
+
+    public function testLicenseKeyChange_BuildsThePipelineWithTheNewKey() {
+        $this->options[Options::RESOURCE_KEY] = 'resource_key';
+        $this->options[Options::LICENSE_KEY] = 'old_key';
+        Functions\when('update_option')->justReturn(true);
+        Functions\when('delete_option')->justReturn(true);
+        $made = [];
+        Patchwork\redefine('Pipeline::make_pipeline',
+            function ($resourceKey, $licenseKey = '') use (&$made) {
+                $made[] = [$resourceKey, $licenseKey];
+                return ['pipeline' => null, 'available_engines' => [],
+                    'engine_properties' => [], 'error' => null];
+            });
+
+        (new FiftyoneService())->fiftyonedegrees_update_option(
+            Options::LICENSE_KEY, 'old_key', 'new_key');
+
+        $this->assertSame([['resource_key', 'new_key']], $made);
+    }
+
+    public function testResourceKeyChange_KeepsTheLicenseKey() {
+        $this->options[Options::LICENSE_KEY] = 'license_key';
+        Functions\when('update_option')->justReturn(true);
+        Functions\when('delete_option')->justReturn(true);
+        Functions\when('delete_transient')->justReturn(true);
+        $made = [];
+        Patchwork\redefine('Pipeline::make_pipeline',
+            function ($resourceKey, $licenseKey = '') use (&$made) {
+                $made[] = [$resourceKey, $licenseKey];
+                return ['pipeline' => null, 'available_engines' => [],
+                    'engine_properties' => [], 'error' => null];
+            });
+
+        (new FiftyoneService())->fiftyonedegrees_update_option(
+            Options::RESOURCE_KEY, 'old_key', 'new_resource_key');
+
+        $this->assertSame([['new_resource_key', 'license_key']], $made);
+    }
+
+    public function testUninstall_RemovesTheLicenseKey() {
+        $deleted = [];
+        Functions\when('delete_option')->alias(function ($key) use (&$deleted) {
+            $deleted[] = $key;
+            return true;
+        });
+
+        (new FiftyoneService())->delete_pipeline_options();
+
+        $this->assertContains(Options::LICENSE_KEY, $deleted);
+    }
+
+    public function testSetupTab_ShowsTheLicenseKeyAsAPasswordField() {
+        $this->options[Options::LICENSE_KEY] = 'license_key';
+        Functions\when('settings_fields')->justReturn(null);
+        Functions\when('esc_attr')->returnArg();
+        Functions\when('esc_html')->returnArg();
+        Functions\when('checked')->justReturn('');
+
+        ob_start();
+        include __DIR__ . '/../setup.php';
+        $output = ob_get_clean();
+
+        $this->assertMatchesRegularExpression(
+            '/<input name="' . Options::LICENSE_KEY . '" type="password"/',
+            $output);
+        $this->assertStringContainsString('License Key</label>', $output);
     }
 }
