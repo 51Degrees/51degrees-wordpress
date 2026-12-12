@@ -46,6 +46,16 @@ Verifies five enforcement scenarios:
 4. More-specific `Allow` path overrides less-specific `Disallow`
 5. More-specific `Disallow` path overrides less-specific `Allow`
 
+### Human Confidence tests
+
+```bash
+_51DEGREES_RESOURCE_KEY=<your-key> _51DEGREES_LICENSE_KEY=<your-license-key> python -m pytest test_human_confidence.py -v
+```
+
+These save both keys on the Setup tab, load a page in a real browser and
+check that the site redeems the page's sealed result to a HumanConfidence
+of High, Medium or Low. The License Key is removed again when they end.
+
 ## Configuration
 
 | Environment Variable | Default                    | Description                                                  |
@@ -55,3 +65,4 @@ Verifies five enforcement scenarios:
 | `WP_ADMIN_PASS`      | `admin`                    | WordPress admin password                                     |
 | `SELENIUM_URL`       | `http://localhost:4444`    | Selenium WebDriver URL (permalink tests only)                |
 | `_51DEGREES_RESOURCE_KEY` | *(required for robots.txt)*| 51Degrees key, which must include the **IsCrawler** property. The deprecated `RESOURCE_KEY` is read when it is not set. |
+| `_51DEGREES_LICENSE_KEY` | *(required for Human Confidence)* | License Key valid for Human Confidence. The Resource Key must include **HumanConfidence**. |

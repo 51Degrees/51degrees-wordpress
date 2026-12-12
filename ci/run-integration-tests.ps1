@@ -18,6 +18,10 @@ if (!$resourceKey) {
     return
 }
 $env:_51DEGREES_RESOURCE_KEY = $resourceKey
+# The Human Confidence tests also need a License Key valid for Human
+# Confidence, from the secret _51DEGREES_LICENSE_KEY_BESPOKE. They are
+# skipped without it.
+$env:_51DEGREES_LICENSE_KEY = $env:_51DEGREES_LICENSE_KEY_BESPOKE
 ./php/run-integration-tests.ps1 -RepoName:$RepoName
 
 $passed = 0
