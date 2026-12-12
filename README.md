@@ -18,9 +18,9 @@ To install a package built with the manual GitHub installation steps below:
 wp plugin install --activate /path/to/your/zip
 ```
 
-Try the [User-Agent tester](https://51degrees.com/developers/user-agent-tester?utm_source=github&utm_medium=readme&utm_campaign=pipeline-wordpress&utm_content=readme.md&utm_term=install). For cloud use, [create a Resource Key](https://51degrees.com/configure/?utm_source=github&utm_medium=readme&utm_campaign=pipeline-wordpress&utm_content=readme.md&utm_term=after-activation).
+Try the [User-Agent tester](https://51degrees.com/developers/user-agent-tester?utm_source=github&utm_medium=readme&utm_campaign=51degrees-wordpress&utm_content=readme.md&utm_term=install). For cloud use, [create a Resource Key](https://51degrees.com/configure/?utm_source=github&utm_medium=readme&utm_campaign=51degrees-wordpress&utm_content=readme.md&utm_term=after-activation).
 
-[Developer Documentation](https://51degrees.com/device-detection-php/md__home_vsts_work_1_s_apis_device-detection-php_readme.html?utm_source=github&utm_medium=readme&utm_campaign=pipeline-wordpress&utm_content=readme.md&utm_term=51degrees-pipeline-api "Developer Documentation")
+[Developer Documentation](https://51degrees.com/device-detection-php/md__home_vsts_work_1_s_apis_device-detection-php_readme.html?utm_source=github&utm_medium=readme&utm_campaign=51degrees-wordpress&utm_content=readme.md&utm_term=51degrees-pipeline-api "Developer Documentation")
 
 # Introduction
 Use device type and location to personalize content and add device properties to your analytics reports.
@@ -31,7 +31,7 @@ Use device type and location to personalize content and add device properties to
 2. To start using this plugin, you will need to create a `Resource Key`.
 This enables access to the data you need via the 51Degrees cloud service.
 You can create a `Resource Key` for free, using the
-[property selection page](https://51degrees.com/configure/?utm_source=github&utm_medium=readme&utm_campaign=pipeline-wordpress&utm_content=readme.md&utm_term=after-activation) to select the properties
+[property selection page](https://51degrees.com/configure/?utm_source=github&utm_medium=readme&utm_campaign=51degrees-wordpress&utm_content=readme.md&utm_term=after-activation) to select the properties
 you want.
 
 
@@ -97,7 +97,7 @@ with `Path=/` and no `Domain`, because the plugin does not set PMP's
 `data-cookie-domain` attribute. The choice also reaches publisher code
 through the `window.onPMPCompletion` callback. The plugin's PHP sets no
 cookies and stores no preference on the server, but turning PMP on adds
-a script that sets the two cookies above. [Preferences](https://51degrees.com/documentation/_identifiers__p_m_p__preferences.html?utm_source=github&utm_medium=readme&utm_campaign=pipeline-wordpress&utm_content=readme.md&utm_term=pmp-cookies)
+a script that sets the two cookies above. [Preferences](https://51degrees.com/documentation/_identifiers__p_m_p__preferences.html?utm_source=github&utm_medium=readme&utm_campaign=51degrees-wordpress&utm_content=readme.md&utm_term=pmp-cookies)
 describes both cookies.
 
 PMP fetches the rest of itself from the cloud once the loader
@@ -129,7 +129,7 @@ fields are optional.
   purpose consents, the dates, the CMP ID and the policy and vendor
   list versions for each Standard or Personalized choice and keeps
   every other field as entered, as
-  [Configuration attributes](https://51degrees.com/documentation/_identifiers__p_m_p__configuration.html?utm_source=github&utm_medium=readme&utm_campaign=pipeline-wordpress&utm_content=readme.md&utm_term=tcf-vendor-string)
+  [Configuration attributes](https://51degrees.com/documentation/_identifiers__p_m_p__configuration.html?utm_source=github&utm_medium=readme&utm_campaign=51degrees-wordpress&utm_content=readme.md&utm_term=tcf-vendor-string)
   describes. Versions 4.5.15 to 4.5.30 showed a built-in string in
   this box when it was empty, so saving the tab stored that string.
   Upgrading deletes a stored copy of that string and keeps any other.
@@ -193,7 +193,7 @@ the page the TCF API, `__tcfapi`, with a TC string built from the TCF
 Vendor String setting, which is empty while that setting is empty.
 PMP follows the TCF's technical format without being a consent
 management platform registered with IAB Europe, as
-[Compared with a consent management platform](https://51degrees.com/documentation/_identifiers__p_m_p__cmp_comparison.html?utm_source=github&utm_medium=readme&utm_campaign=pipeline-wordpress&utm_content=readme.md&utm_term=cmp-comparison)
+[Compared with a consent management platform](https://51degrees.com/documentation/_identifiers__p_m_p__cmp_comparison.html?utm_source=github&utm_medium=readme&utm_campaign=51degrees-wordpress&utm_content=readme.md&utm_term=cmp-comparison)
 explains. On a page where another consent management platform has
 already defined `__tcfapi`, PMP writes a console warning and shows
 nothing. An override that passes the choice to a data layer looks
@@ -381,7 +381,7 @@ If you want to build the plugin yourself and install locally,
 you will need to follow these steps:
 
 1.  Clone 51Degrees plugin GitHub repository from
-[here](https://github.com/51Degrees/pipeline-wordpress/).
+[here](https://github.com/51Degrees/51degrees-wordpress/).
 
 2.  Run the [ci/build-project.ps1](ci/build-project.ps1) script.
 
@@ -400,7 +400,7 @@ For more info see the recommendation on [PHPUnit versions page](https://phpunit.
 
 ## Find out more
 
-- [Device Detection](https://51degrees.com/device-detection?utm_source=github&utm_medium=readme&utm_campaign=pipeline-wordpress&utm_content=readme.md&utm_term=find-out-more)
-- [Bots and humans](https://51degrees.com/bots-and-humans?utm_source=github&utm_medium=readme&utm_campaign=pipeline-wordpress&utm_content=readme.md&utm_term=find-out-more)
-- [Documentation](https://51degrees.com/documentation/index.html?utm_source=github&utm_medium=readme&utm_campaign=pipeline-wordpress&utm_content=readme.md&utm_term=find-out-more)
+- [Device Detection](https://51degrees.com/device-detection?utm_source=github&utm_medium=readme&utm_campaign=51degrees-wordpress&utm_content=readme.md&utm_term=find-out-more)
+- [Bots and humans](https://51degrees.com/bots-and-humans?utm_source=github&utm_medium=readme&utm_campaign=51degrees-wordpress&utm_content=readme.md&utm_term=find-out-more)
+- [Documentation](https://51degrees.com/documentation/index.html?utm_source=github&utm_medium=readme&utm_campaign=51degrees-wordpress&utm_content=readme.md&utm_term=find-out-more)
 - https://github.com/51Degrees/51degrees-cxx
