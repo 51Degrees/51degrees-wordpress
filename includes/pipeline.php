@@ -19,6 +19,7 @@
 use fiftyone\pipeline\cloudrequestengine\CloudEngine;
 use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
 use fiftyone\pipeline\cloudrequestengine\CloudRequestException;
+use fiftyone\pipeline\cloudrequestengine\DerivedCloudEngine;
 use fiftyone\pipeline\core\PipelineBuilder;
 use fiftyone\pipeline\core\Utils;
 
@@ -151,7 +152,12 @@ class Pipeline
             fn($e) => !in_array($e, $excluded, true)
         ));
         foreach ($engines as $engine) {
-            $cloudEngine = new CloudEngine();
+            // The derived engine gives HumanConfidence and
+            // HumanConfidenceSource, and reads a sealed Human Confidence
+            // result as the specification says.
+            $cloudEngine = $engine === 'derived'
+                ? new DerivedCloudEngine()
+                : new CloudEngine();
             $cloudEngine->dataKey = $engine;
             $builder->add($cloudEngine);
         }
