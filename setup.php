@@ -87,8 +87,10 @@
                         Optional. With a License Key valid for Human Confidence,
                         and a Resource Key that includes HumanConfidence, the
                         plugin gives each visitor's HumanConfidence and
-                        HumanConfidenceSource. The License Key stays on this
-                        server and never reaches a page.
+                        HumanConfidenceSource. Get a License Key from
+                        <a href="https://51degrees.com/configure/?utm_source=code&utm_medium=comment&utm_campaign=51degrees-wordpress&utm_content=setup.php&utm_term=license-key" target="_blank">the Configurator</a>.
+                        The License Key stays on this server and never
+                        reaches a page.
                     </p>
                 </td>
             </tr>

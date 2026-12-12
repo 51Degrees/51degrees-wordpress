@@ -85,6 +85,59 @@ tracks per-IP request counts and redirects offenders once the threshold is
 crossed. Useful as a low-friction first line of defense against scraping and
 brute-force traffic.
 
+## Human Confidence
+
+HumanConfidence is how confident 51Degrees is that a person is using the
+browser, being `High`, `Medium` or `Low`. HumanConfidenceSource is `Passive`
+or `Active`, as the result carries it.
+
+To get them
+
+1. Use a Resource Key that includes HumanConfidence. Include
+   HumanConfidenceSource as well for the Properties tab to list it.
+2. Get a License Key valid for Human Confidence from the
+   [Configurator](https://51degrees.com/configure/?utm_source=github&utm_medium=readme&utm_campaign=51degrees-wordpress&utm_content=readme.md&utm_term=human-confidence)
+   and enter it on the `Setup` tab beside the Resource Key. The License Key
+   stays on your server and never reaches a page.
+
+Each page then asks the site for a page id, loads the 51Degrees client
+script from the cloud, and sends the sealed result it gets back to the
+site, which redeems it. A sealed result that can't be redeemed gives
+`Medium`, with no HumanConfidenceSource. Without a License Key, or with a
+Resource Key that does not include HumanConfidence, nothing changes.
+
+The redeemed values reach the plugin's features like any other property,
+in the request that redeems them. When a PHP session is active on your
+site, the plugin keeps them in the session as it does other results. Value
+replacement, conditional blocks, the `fod` JavaScript results and Google
+Analytics custom dimensions then have them from the next page view on.
+Without a session they are not kept after that request.
+
+A page cache can serve the same page to many visitors, as each page asks
+for its page id with a request that is never cached.
+
+The site keeps each page id in the system's temporary folder, in
+`51degrees-human-confidence`. That folder must belong to the user
+WordPress runs as, with mode `0700`. If it can't be used, for example
+because another user on the same host made it first, no page gets Human
+Confidence and the reason is written to the PHP error log. On a site that
+runs on more than one server, the request with the sealed result must
+reach the server that gave the page id, or the result is `Medium`.
+
+### Content Security Policy
+
+Where your site sets a Content Security Policy, it must allow these for
+the browser tests to run. Otherwise HumanConfidenceSource stays `Passive`.
+
+| Directive | Must allow |
+|-----------|------------|
+| `script-src` | `https://cloud.51degrees.com` and `'unsafe-eval'` |
+| `connect-src` | `https://cloud.51degrees.com` |
+| `worker-src` | `blob:` |
+
+Where you set `_51DEGREES_CLOUD_ENDPOINT`, use that cloud host in place
+of `https://cloud.51degrees.com`.
+
 ## PMP (Preference Management Platform)
 
 The `PMP` tab adds the 51Degrees consent popup to public pages. Visitors
