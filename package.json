@@ -1,5 +1,5 @@
 {
-  "name": "fiftyonedegrees-pipeline-wordpress",
+  "name": "51degrees-wordpress",
   "private": true,
   "description": "Dev tooling for the 51Degrees Pipeline WordPress plugin. Not shipped to wp.org.",
   "scripts": {

@@ -20,7 +20,7 @@ pip install -r requirements.txt
 
 ### Permalink tests
 
-Covers the fix for [issue #34](https://github.com/51Degrees/pipeline-wordpress/issues/34)
+Covers the fix for [issue #34](https://github.com/51Degrees/51degrees-wordpress/issues/34)
 where plain permalinks caused the `/json` endpoint to 404.
 
 ```bash
