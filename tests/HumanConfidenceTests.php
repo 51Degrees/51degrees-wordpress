@@ -40,12 +40,13 @@ class HumanConfidenceTests extends TestCase {
     /** @var array the options get_option returns */
     private $options = [];
 
+    /** @var string the temporary folder the test's transactions go in */
+    private $folder = '';
+
     public function set_up() {
         parent::set_up();
         Brain\Monkey\setUp();
         Functions\when('home_url')->justReturn('https://wp.example.com');
-        Functions\when('rest_url')->justReturn(
-            'https://wp.example.com/wp-json/fiftyonedegrees/v4/json');
         $this->options = [];
         Functions\when('get_option')->alias(function ($name, $default = false) {
             return array_key_exists($name, $this->options)
@@ -53,16 +54,42 @@ class HumanConfidenceTests extends TestCase {
                 : $default;
         });
         $this->calls = [];
+        // The transactions go in a folder of the test's own, as the system
+        // one may be shared with other users.
+        $this->folder = sys_get_temp_dir() . '/fiftyone-hc-' .
+            bin2hex(random_bytes(6));
+        mkdir($this->folder, 0700);
+        $folder = $this->folder;
+        Patchwork\redefine('sys_get_temp_dir', function () use ($folder) {
+            return $folder;
+        });
+        Functions\when('rest_url')->alias(function ($route) {
+            return 'https://wp.example.com/wp-json/' . $route;
+        });
         // Messages for properties with no value go to a file of their own.
         ini_set('error_log', tempnam(sys_get_temp_dir(), 'fiftyone-log'));
         Pipeline::reset();
     }
 
     public function tear_down() {
+        $_POST = [];
+        unset($_SERVER['HTTP_USER_AGENT'], $_SERVER['REQUEST_URI']);
+        self::remove($this->folder);
         Pipeline::reset();
         Patchwork\undoAll();
         Brain\Monkey\tearDown();
         parent::tear_down();
+    }
+
+    private static function remove($path) {
+        if (is_dir($path) && !is_link($path)) {
+            foreach (array_diff(scandir($path), ['.', '..']) as $name) {
+                self::remove($path . '/' . $name);
+            }
+            rmdir($path);
+        } elseif (file_exists($path)) {
+            unlink($path);
+        }
     }
 
     /**
@@ -262,5 +289,262 @@ class HumanConfidenceTests extends TestCase {
             '/<input name="' . Options::LICENSE_KEY . '" type="password"/',
             $output);
         $this->assertStringContainsString('License Key</label>', $output);
+    }
+
+    /**
+     * The options of a site with Human Confidence: a pipeline built with a
+     * Resource Key and a License Key, from a key that includes
+     * HumanConfidence.
+     */
+    private function site(callable $answer, array $products = null) {
+        $this->cloud($products ?? self::products(), $answer);
+        $this->options[Options::RESOURCE_KEY] = 'resource key';
+        $this->options[Options::LICENSE_KEY] = 'license_key';
+        $this->options[Options::PIPELINE] =
+            Pipeline::make_pipeline('resource key', 'license_key');
+    }
+
+    /** A new page, with its transaction from the script address. */
+    private function newPage() {
+        $page = Pipeline::new_human_confidence_page();
+        $this->assertNotNull($page);
+        parse_str((string) parse_url($page['script'], PHP_URL_QUERY), $query);
+        $page['transaction'] = $query['transaction'];
+        return $page;
+    }
+
+    /** Processes the request the page sends with its sealed result. */
+    private function redeem($pageId, $sealed = self::SEALED) {
+        $_SERVER['HTTP_USER_AGENT'] = 'agent';
+        $_POST = ['humanconfidence' => $sealed,
+            'humanconfidencepage' => $pageId];
+        Pipeline::reset();
+        Pipeline::process();
+        return Pipeline::human_confidence_response();
+    }
+
+    private static function answer(array $derived) {
+        return function () use ($derived) {
+            return json_encode(['device' => ['ismobile' => 'False'],
+                'derived' => $derived]);
+        };
+    }
+
+    public function testEnabled_WithALicenseKeyAndHumanConfidence() {
+        $this->site(self::answer([]));
+        $this->assertTrue(Pipeline::human_confidence_enabled());
+    }
+
+    public function testEnabled_NotWithoutALicenseKey() {
+        $this->site(self::answer([]));
+        foreach (['', ' '] as $licenseKey) {
+            $this->options[Options::LICENSE_KEY] = $licenseKey;
+            $this->assertFalse(Pipeline::human_confidence_enabled());
+            $this->assertNull(Pipeline::new_human_confidence_page());
+        }
+    }
+
+    public function testEnabled_NotWhenTheKeyLacksHumanConfidence() {
+        $this->site(self::answer([]), ['device' => ['IsMobile'],
+            'derived' => ['IsGdpr']]);
+        $this->assertFalse(Pipeline::human_confidence_enabled());
+    }
+
+    public function testEnabled_NotWhenTheKeyHasNoDerivedProperties() {
+        $this->site(self::answer([]), ['device' => ['IsMobile']]);
+        $this->assertFalse(Pipeline::human_confidence_enabled());
+    }
+
+    public function testEnabled_NotWhenDetectionIsOff() {
+        $this->site(self::answer([]));
+        $this->options[Options::PIPELINE_ENABLE] = 'off';
+        $this->assertFalse(Pipeline::human_confidence_enabled());
+    }
+
+    public function testPageRoute_GivesANewPageThatIsNeverCached() {
+        $this->site(self::answer([]));
+
+        $first = Pipeline::human_confidence_page_response();
+        $second = Pipeline::human_confidence_page_response();
+
+        $this->assertSame(200, $first->get_status());
+        $this->assertSame('no-store', $first->get_headers()['Cache-Control']);
+        $this->assertSame(['page', 'script'],
+            array_keys($first->get_data()));
+        $this->assertNotSame($first->get_data()['page'],
+            $second->get_data()['page']);
+        $this->assertStringStartsWith(
+            'https://cloud.51degrees.com/api/v4/resource%20key.js?transaction=',
+            $first->get_data()['script']);
+        $this->assertStringNotContainsString('license_key',
+            json_encode($first->get_data()));
+    }
+
+    public function testPageRoute_GivesNothingWithoutHumanConfidence() {
+        $this->site(self::answer([]));
+        $this->options[Options::LICENSE_KEY] = '';
+
+        $response = Pipeline::human_confidence_page_response();
+
+        $this->assertSame(204, $response->get_status());
+        $this->assertNull($response->get_data());
+        $this->assertSame('no-store', $response->get_headers()['Cache-Control']);
+    }
+
+    public function testRedeemed_GivesTheValueAndTheSource() {
+        $this->site(self::answer(['humanconfidence' => 'High',
+            'humanconfidencesource' => 'Active']));
+        $page = $this->newPage();
+
+        $response = $this->redeem($page['page']);
+
+        $call = end($this->calls);
+        $this->assertSame(self::SEALED, $call['humanconfidence']);
+        $this->assertSame($page['transaction'], $call['transaction']);
+        $this->assertSame('license_key', $call['license']);
+        $this->assertArrayNotHasKey('humanconfidencepage', $call);
+        $this->assertSame('High', Pipeline::get('derived', 'humanconfidence'));
+        $this->assertSame('Active',
+            Pipeline::get('derived', 'humanconfidencesource'));
+        $this->assertSame('no-store', $response->get_headers()['Cache-Control']);
+        $this->assertStringNotContainsString(self::SEALED,
+            json_encode($response->get_data()));
+        $this->assertStringNotContainsString('license_key',
+            json_encode($response->get_data()));
+    }
+
+    public function testRedeemed_PassiveAndLow() {
+        $this->site(self::answer(['humanconfidence' => 'Low',
+            'humanconfidencesource' => 'Passive']));
+        $page = $this->newPage();
+
+        $this->redeem($page['page']);
+
+        $this->assertSame('Low', Pipeline::get('derived', 'humanconfidence'));
+        $this->assertSame('Passive',
+            Pipeline::get('derived', 'humanconfidencesource'));
+    }
+
+    public function testNotRedeemed_AUsedPageGivesMediumAndNoSource() {
+        $this->site(self::answer(['humanconfidence' => 'High',
+            'humanconfidencesource' => 'Active']));
+        $page = $this->newPage();
+        $this->redeem($page['page']);
+        $calls = count($this->calls);
+
+        $this->redeem($page['page']);
+
+        $this->assertSame('Medium', Pipeline::get('derived', 'humanconfidence'));
+        $this->assertNull(Pipeline::get('derived', 'humanconfidencesource'));
+        $this->assertArrayNotHasKey('humanconfidence', $this->calls[$calls]);
+        $this->assertArrayNotHasKey('transaction', $this->calls[$calls]);
+        $source = Pipeline::$data['flowData']->derived->humanconfidencesource;
+        $this->assertSame(
+            'No value: no transaction is kept for this page. Send the sealed ' .
+            'result once, with its page id, to the server that served the page.',
+            $source->noValueMessage);
+        $this->assertCount(0, Pipeline::$data['errors']);
+    }
+
+    public function testNotRedeemed_AnUnknownPageGivesMediumAndNoSource() {
+        $this->site(self::answer(['humanconfidence' => 'High',
+            'humanconfidencesource' => 'Active']));
+
+        $this->redeem('not-a-page');
+
+        $this->assertSame('Medium', Pipeline::get('derived', 'humanconfidence'));
+        $this->assertNull(Pipeline::get('derived', 'humanconfidencesource'));
+    }
+
+    public function testNotRedeemed_TheCloudStatusReachesTheSource() {
+        $reason = 'No value: the sealed result expired. Redeem it within 10 ' .
+            'seconds of it being made.';
+        $this->site(self::answer(['humanconfidence' => 'Medium',
+            'humanconfidencesource' => null,
+            'humanconfidencesourcenullreason' => $reason]));
+        $page = $this->newPage();
+
+        $this->redeem($page['page']);
+
+        $this->assertSame('Medium', Pipeline::get('derived', 'humanconfidence'));
+        $this->assertNull(Pipeline::get('derived', 'humanconfidencesource'));
+        $this->assertSame($reason, Pipeline::$data['flowData']->derived
+            ->humanconfidencesource->noValueMessage);
+    }
+
+    public function testNotRedeemed_WithoutALicenseKeyNothingIsSent() {
+        $this->site(self::answer(['humanconfidence' => 'High',
+            'humanconfidencesource' => 'Active']));
+        $page = $this->newPage();
+        $this->options[Options::PIPELINE] =
+            Pipeline::make_pipeline('resource key', '');
+
+        $this->redeem($page['page']);
+
+        $this->assertSame('Medium', Pipeline::get('derived', 'humanconfidence'));
+        $this->assertNull(Pipeline::get('derived', 'humanconfidencesource'));
+        $this->assertArrayNotHasKey('humanconfidence', end($this->calls));
+    }
+
+    public function testRedeem_ReplacesDataTheSessionGave() {
+        $this->site(self::answer(['humanconfidence' => 'High',
+            'humanconfidencesource' => 'Active']));
+        $page = $this->newPage();
+        Patchwork\redefine('session_status',
+            Patchwork\always(PHP_SESSION_ACTIVE));
+        $this->options[Options::SESSION_INVALIDATED] = 0;
+        $_SESSION = [];
+        Pipeline::reset();
+        Pipeline::process();
+        $_SERVER['HTTP_USER_AGENT'] = 'agent';
+        $_POST = ['humanconfidence' => self::SEALED,
+            'humanconfidencepage' => $page['page']];
+        Pipeline::reset();
+        Pipeline::process();
+        $this->assertTrue(Pipeline::$fromSession);
+
+        Pipeline::human_confidence_response();
+
+        $this->assertFalse(Pipeline::$fromSession);
+        $this->assertSame('High', Pipeline::get('derived', 'humanconfidence'));
+        $this->assertSame(Pipeline::$data, $_SESSION['fiftyonedegrees_data']);
+        $_SESSION = [];
+    }
+
+    public function testPageScript_IsAddedOnlyWithHumanConfidence() {
+        $this->site(self::answer([]));
+        Functions\when('plugin_dir_url')->justReturn('https://wp.example.com/p/');
+        Functions\when('wp_json_encode')->alias('json_encode');
+        $enqueued = [];
+        $inline = [];
+        Functions\when('wp_enqueue_script')->alias(
+            function ($handle) use (&$enqueued) { $enqueued[] = $handle; });
+        Functions\when('wp_add_inline_script')->alias(
+            function ($handle, $code) use (&$inline) { $inline[$handle] = $code; });
+
+        (new FiftyoneService())->fiftyonedegrees_javascript();
+
+        $this->assertContains('fiftyonedegrees-human-confidence', $enqueued);
+        $settings = $inline['fiftyonedegrees-human-confidence'];
+        $this->assertStringContainsString(
+            '"page":"\/wp-json\/fiftyonedegrees\/v4\/humanconfidence\/page"',
+            str_replace('wp.example.com', '', $settings));
+        $this->assertStringNotContainsString('license_key', $settings);
+
+        $enqueued = [];
+        $this->options[Options::LICENSE_KEY] = '';
+        (new FiftyoneService())->fiftyonedegrees_javascript();
+        $this->assertNotContains('fiftyonedegrees-human-confidence', $enqueued);
+    }
+
+    public function testInit_DoesNotProcessTheRequestForAPage() {
+        $this->site(self::answer([]));
+        $calls = count($this->calls);
+        $_SERVER['REQUEST_URI'] = '/wp-json/fiftyonedegrees/v4/humanconfidence/page';
+
+        FiftyoneService::fiftyonedegrees_init();
+
+        $this->assertNull(Pipeline::$data);
+        $this->assertCount($calls, $this->calls);
     }
 }

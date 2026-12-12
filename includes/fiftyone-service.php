@@ -181,11 +181,40 @@ class FiftyoneService {
             return;
         }
 
+        // The request for a Human Confidence page needs no processing.
+        if (self::is_rest_request('humanconfidence/page')) {
+            return;
+        }
+
         // Error logging happens inside process().
         Pipeline::process();
 
     }
       
+    /**
+     * Whether the request is for the plugin's REST route given, with pretty
+     * or plain permalinks. WordPress works out the route only after init.
+     *
+     * @param string $route the route under fiftyonedegrees/v4
+     * @return bool
+     */
+    private static function is_rest_request($route) {
+        $wanted = '/fiftyonedegrees/v4/' . $route;
+        if (isset($_GET['rest_route']) && is_string($_GET['rest_route'])) {
+            return rtrim($_GET['rest_route'], '/') === $wanted;
+        }
+        $prefix = function_exists('rest_get_url_prefix')
+            ? rest_get_url_prefix()
+            : 'wp-json';
+        $wanted = '/' . trim($prefix, '/') . $wanted;
+        $path = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+        if (!is_string($path)) {
+            return false;
+        }
+        $path = rtrim($path, '/');
+        return substr($path, -strlen($wanted)) === $wanted;
+    }
+
     /**
      * Register the settings used by the plugin.
      * 
@@ -433,6 +462,20 @@ class FiftyoneService {
             'methods' => 'POST',
             'args' => array(),
             'callback' => array('Pipeline','getJSON'),
+            'permission_callback' => '__return_true'
+        ));
+        // A new page id and client script address for Human Confidence.
+        register_rest_route('fiftyonedegrees/v4', 'humanconfidence/page', array(
+            'methods' => 'POST',
+            'args' => array(),
+            'callback' => array('Pipeline', 'human_confidence_page_response'),
+            'permission_callback' => '__return_true'
+        ));
+        // The sealed Human Confidence result the page sends back.
+        register_rest_route('fiftyonedegrees/v4', 'humanconfidence', array(
+            'methods' => 'POST',
+            'args' => array(),
+            'callback' => array('Pipeline', 'human_confidence_response'),
             'permission_callback' => '__return_true'
         ));
     }
@@ -826,6 +869,22 @@ class FiftyoneService {
             "fiftyonedegrees",
             Pipeline::getJavaScript(),
             "before");
+
+        if (Pipeline::human_confidence_enabled()) {
+            wp_enqueue_script(
+                'fiftyonedegrees-human-confidence',
+                plugin_dir_url(__FILE__) . '../assets/js/human-confidence.js',
+                array('fiftyonedegrees'),
+                false,
+                true);
+            wp_add_inline_script(
+                'fiftyonedegrees-human-confidence',
+                'window.fiftyonedegreesHumanConfidence = ' . wp_json_encode(array(
+                    'page' => Pipeline::getRestEndpoint('humanconfidence/page'),
+                    'redeem' => Pipeline::getRestEndpoint('humanconfidence'),
+                )) . ';',
+                'before');
+        }
 
         if (get_option(Options::PMP_ENABLE, 'off') !== 'on') {
             return;
