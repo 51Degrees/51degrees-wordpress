@@ -15,8 +15,8 @@
     },
     "require": {
         "php": ">=8.2",
-        "51degrees/fiftyone.pipeline.cloudrequestengine": "4.*",
-        "51degrees/fiftyone.pipeline.did": "4.*",
+        "51degrees/fiftyone.pipeline.cloudrequestengine": "^4.6.2",
+        "51degrees/fiftyone.pipeline.did": "^4.6.2",
         "google/apiclient": "^2.10",
         "ext-json": "*"
     },

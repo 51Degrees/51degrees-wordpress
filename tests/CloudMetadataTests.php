@@ -102,6 +102,19 @@ class CloudMetadataTests extends TestCase {
             file_get_contents($log));
     }
 
+    public function testCloudApiUrlDefault() {
+        putenv('_51DEGREES_CLOUD_ENDPOINT');
+        putenv('FOD_CLOUD_API_URL');
+        $this->assertSame('https://cloud.51degrees.com/api/v4/',
+            FiftyOneDegreesCloudMetadata::get_cloud_api_url());
+    }
+
+    public function testCloudApiUrlKeepsTheEndpointPath() {
+        putenv('_51DEGREES_CLOUD_ENDPOINT=http://new.example.com:8443/api/v4');
+        $this->assertSame('http://new.example.com:8443/api/v4/',
+            FiftyOneDegreesCloudMetadata::get_cloud_api_url());
+    }
+
     public function testCloudHostUrlReadsTheDeprecatedVariableOnce() {
         $log = $this->newErrorLog();
         putenv('_51DEGREES_CLOUD_ENDPOINT=');

@@ -8,7 +8,6 @@ require_once __DIR__ . '/standard-tdls.php';
 require_once __DIR__ . '/wp-http-client.php';
 require_once __DIR__ . '/bot-exempt-paths.php';
 
-use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
 use fiftyone\pipeline\cloudrequestengine\CloudRequestException;
 use fiftyone\pipeline\cloudrequestengine\Constants;
 
@@ -125,19 +124,13 @@ class FiftyOneDegreesRobotsTxt {
             $params['robotstxt.tdl'] = implode(',', $tdl_values);
         }
 
-        try {
-            $engine = new CloudRequestEngine(['resourceKey' => $resource_key]);
-            $url = rtrim($engine->baseURL, '/');
-            if (!preg_match('#/json$#', $url)) {
-                $url .= '/json';
-            }
-            $url .= '?' . http_build_query($params);
-        } catch (\Throwable $e) {
-            error_log('51Degrees robots.txt Cloud API request failed: ' . $e->getMessage());
-            set_transient('fiftyonedegrees_robots_cloud_error', $e->getMessage(), 60);
-            self::record_last_refresh('error', $e->getMessage(), self::http_status_from_exception($e));
-            return false;
+        // The address comes from the settings alone, as building a Cloud
+        // Request Engine asks the cloud service for the key's properties.
+        $url = rtrim(FiftyOneDegreesCloudMetadata::get_cloud_api_url(), '/');
+        if (!preg_match('#/json$#', $url)) {
+            $url .= '/json';
         }
+        $url .= '?' . http_build_query($params);
 
         try {
             $body = self::do_cloud_request($url);

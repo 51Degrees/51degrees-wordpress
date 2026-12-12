@@ -27,6 +27,21 @@ class FiftyOneDegreesCloudMetadata {
     }
 
     /**
+     * The cloud API address the Cloud Request Engine uses, ending in a
+     * slash. It is read from the environment, or is the default, without
+     * contacting the cloud service.
+     *
+     * @return string the cloud API address
+     */
+    public static function get_cloud_api_url(): string {
+        $url = self::get_cloud_endpoint();
+        if ($url === '') {
+            $url = Constants::BASE_URL_DEFAULT;
+        }
+        return rtrim($url, '/') . '/';
+    }
+
+    /**
      * The cloud endpoint set in the environment. _51DEGREES_CLOUD_ENDPOINT is
      * read first, and the deprecated FOD_CLOUD_API_URL only when that is not
      * set or is empty, which is logged once per request.
