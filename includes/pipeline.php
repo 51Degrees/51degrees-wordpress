@@ -29,6 +29,8 @@ require_once __DIR__ . '/client-ip.php';
 require_once __DIR__ . '/fiftyone-strings.php';
 require_once __DIR__ . '/wp-http-client.php';
 require_once __DIR__ . '/cloud-metadata.php';
+require_once __DIR__ . '/visitor-identity.php';
+require_once __DIR__ . '/did-signature.php';
 
 class Pipeline
 {
@@ -263,7 +265,11 @@ class Pipeline
                 $engines = $cachedPipeline['available_engines'];
 
                 $flowData = $pipeline->createFlowData();
-                $flowData->evidence->setFromWebRequest();
+                // The session cookie never reaches the cloud, which reads
+                // cookies named 51D_ as evidence.
+                $flowData->evidence->setFromWebRequest(
+                    Pipeline::server_without_session_cookie($_SERVER),
+                    Pipeline::cookies_without_session_cookie($_COOKIE));
 
                 $resolvedIp = ClientIpResolver::resolve();
                 if ($resolvedIp !== '') {
@@ -333,6 +339,11 @@ class Pipeline
             return null;
         }
 
+        $kept = Pipeline::kept_value($engine, $key);
+        if ($kept !== null) {
+            return $kept;
+        }
+
         if (isset($data['errors']) && count($data['errors'])) {
             // There were errors from processing.
             error_log('Errors processing Flow Data' . $data['errors']);
@@ -387,12 +398,90 @@ class Pipeline
         $flowData = $data['flowData'];
 
         try {
-            return $flowData->jsonbundler->json;
+            $json = $flowData->jsonbundler->json;
         } catch (\Exception $e) {
             error_log($e->getMessage());
 
             return null;
         }
+
+        // A HumanConfidence the session holds replaces what the pipeline
+        // gives, for the properties the result already lists.
+        if (isset($json['derived']) && is_array($json['derived'])) {
+            foreach (['humanconfidence', 'humanconfidencesource'] as $name) {
+                $kept = Pipeline::kept_value('derived', $name);
+                if ($kept !== null &&
+                    array_key_exists($name, $json['derived'])) {
+                    $json['derived'][$name] = $kept;
+                    unset($json['derived'][$name . 'nullreason']);
+                }
+            }
+        }
+
+        return $json;
+    }
+
+    /**
+     * The HumanConfidence or HumanConfidenceSource the visitor's session
+     * holds, for derived.humanconfidence and derived.humanconfidencesource,
+     * or null, in which case the pipeline's value is used.
+     *
+     * @param string $engine
+     * @param string $key
+     * @return null|string
+     */
+    public static function kept_value($engine, $key)
+    {
+        if (strcasecmp((string) $engine, 'derived') !== 0) {
+            return null;
+        }
+        if (strcasecmp((string) $key, 'humanconfidence') === 0) {
+            return FiftyOneDegreesVisitorIdentity::human_confidence();
+        }
+        if (strcasecmp((string) $key, 'humanconfidencesource') === 0) {
+            return FiftyOneDegreesVisitorIdentity::human_confidence_source();
+        }
+        return null;
+    }
+
+    /**
+     * The request's cookies without the session cookie.
+     *
+     * @param array $cookies
+     * @return array
+     */
+    public static function cookies_without_session_cookie(array $cookies)
+    {
+        unset($cookies[FiftyOneDegreesSessionCookie::NAME]);
+        return $cookies;
+    }
+
+    /**
+     * The server values with the session cookie taken out of the Cookie
+     * header.
+     *
+     * @param array $server
+     * @return array
+     */
+    public static function server_without_session_cookie(array $server)
+    {
+        if (!isset($server['HTTP_COOKIE']) || !is_string($server['HTTP_COOKIE'])) {
+            return $server;
+        }
+        $kept = [];
+        foreach (explode(';', $server['HTTP_COOKIE']) as $pair) {
+            $name = trim(explode('=', $pair, 2)[0]);
+            if ($name !== FiftyOneDegreesSessionCookie::NAME &&
+                trim($pair) !== '') {
+                $kept[] = trim($pair);
+            }
+        }
+        if ($kept === []) {
+            unset($server['HTTP_COOKIE']);
+        } else {
+            $server['HTTP_COOKIE'] = implode('; ', $kept);
+        }
+        return $server;
     }
 
     /**
@@ -557,11 +646,14 @@ class Pipeline
         try {
             $page = (new HumanConfidenceTransactions(
                 is_string($folder) && $folder !== '' ? $folder : null))->newPage();
+            // The client script's reply carries the visitor's IdProbGlobal
+            // 51Did only when the call names the 51Did's usage.
             return [
                 'page' => $page->pageId(),
                 'script' => $page->scriptUrl(
                     FiftyOneDegreesCloudMetadata::get_cloud_api_url(),
-                    (string) get_option(Options::RESOURCE_KEY)),
+                    (string) get_option(Options::RESOURCE_KEY)) .
+                    '&id.usage=non-marketing',
             ];
         } catch (\Throwable $e) {
             Pipeline::record_runtime_error(
@@ -574,13 +666,23 @@ class Pipeline
 
     /**
      * REST callback that gives the page a new page id and client script
-     * address. It is never cached, as each page needs its own.
+     * address. It is never cached, as each page needs its own. A request
+     * with no session is given one. Where the session holds a current
+     * HumanConfidence the answer is 204, so the page runs nothing. That is
+     * decided here rather than in the page, so a cached page never stops a
+     * new visitor's run.
      *
      * @return WP_REST_Response
      */
     public static function human_confidence_page_response()
     {
-        $page = Pipeline::new_human_confidence_page();
+        $page = null;
+        if (Pipeline::human_confidence_enabled()) {
+            FiftyOneDegreesVisitorIdentity::ensure();
+            if (FiftyOneDegreesVisitorIdentity::human_confidence() === null) {
+                $page = Pipeline::new_human_confidence_page();
+            }
+        }
         $response = $page === null
             ? new WP_REST_Response(null, 204)
             : new WP_REST_Response($page, 200);
@@ -593,19 +695,127 @@ class Pipeline
      * processed with the pipeline, which redeems the sealed result, and the
      * result is kept in the session where one is active, as for any other
      * request. Data the session gave this request is replaced, as it holds
-     * nothing redeemed for this page.
+     * nothing redeemed for this page. A redeemed HumanConfidence, being
+     * High, Medium or Low with HumanConfidenceSource Passive or Active, is
+     * kept in the session with the time, for the 51Did the session holds.
      *
      * @return WP_REST_Response
      */
     public static function human_confidence_response()
     {
-        if (Pipeline::human_confidence_enabled() && Pipeline::$fromSession) {
-            Pipeline::reset();
-            Pipeline::process(true);
+        if (Pipeline::human_confidence_enabled()) {
+            if (Pipeline::$fromSession) {
+                Pipeline::reset();
+                Pipeline::process(true);
+            }
+            if (Pipeline::from_the_page()) {
+                FiftyOneDegreesVisitorIdentity::keep_human_confidence(
+                    Pipeline::processed_value('derived', 'humanconfidence'),
+                    Pipeline::processed_value('derived', 'humanconfidencesource'));
+            }
         }
         $response = new WP_REST_Response(Pipeline::getJSON(), 200);
         $response->header('Cache-Control', 'no-store');
         return $response;
+    }
+
+    /**
+     * REST callback that keeps the IdProbGlobal 51Did the page posts as
+     * text, once it parses as a probabilistic 51Did made for non-marketing
+     * use and its signature verifies. 204 when it is kept, and when Human
+     * Confidence is off, keeping nothing. 403 for a post the page's own
+     * fetch did not make, 400 for a 51Did that is refused, 503 when its
+     * signature could not be checked and 422 when the session cannot be
+     * written. A 51Did with another MatchKey than the one held clears the
+     * HumanConfidence held.
+     *
+     * @param WP_REST_Request $request
+     * @return WP_REST_Response
+     */
+    public static function did_response($request)
+    {
+        $status = 204;
+        if (Pipeline::human_confidence_enabled()) {
+            $text = trim((string) $request->get_body());
+            $did = Pipeline::from_the_page()
+                ? FiftyOneDegreesDidSignature::parse($text)
+                : null;
+            if (!Pipeline::from_the_page()) {
+                $status = 403;
+            } elseif ($did === null) {
+                $status = 400;
+            } else {
+                $check = FiftyOneDegreesDidSignature::check($did,
+                    (string) get_option(Options::RESOURCE_KEY));
+                if ($check === FiftyOneDegreesDidSignature::REFUSED) {
+                    $status = 400;
+                } elseif ($check === FiftyOneDegreesDidSignature::UNAVAILABLE) {
+                    $status = 503;
+                } elseif (!FiftyOneDegreesVisitorIdentity::keep_did($did,
+                    FiftyOneDegreesSessionCookie::did_bytes($text))) {
+                    $status = 422;
+                }
+            }
+        }
+        $response = new WP_REST_Response(null, $status);
+        $response->header('Cache-Control', 'no-store');
+        return $response;
+    }
+
+    /**
+     * Whether the request was made by the page's own fetch, so a form on
+     * another site cannot plant a 51Did or a HumanConfidence in the
+     * visitor's session. A browser says which site made the request and
+     * how. A request that does not say is taken unless its Origin names
+     * another host or port.
+     *
+     * @return bool
+     */
+    public static function from_the_page()
+    {
+        $site = (string) ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '');
+        if ($site !== '') {
+            return strcasecmp($site, 'same-origin') === 0 &&
+                strcasecmp((string) ($_SERVER['HTTP_SEC_FETCH_MODE'] ?? ''),
+                    'navigate') !== 0;
+        }
+        $origin = (string) ($_SERVER['HTTP_ORIGIN'] ?? '');
+        if ($origin === '') {
+            return true;
+        }
+        $from = parse_url($origin);
+        $host = parse_url('http://' . ($_SERVER['HTTP_HOST'] ?? ''));
+        if (!is_array($from) || !is_array($host) || empty($from['host']) ||
+            empty($host['host'])) {
+            return false;
+        }
+        $fromPort = $from['port'] ??
+            (strcasecmp($from['scheme'] ?? '', 'https') === 0 ? 443 : 80);
+        $hostPort = $host['port'] ?? $fromPort;
+        return strcasecmp($from['host'], $host['host']) === 0 &&
+            $fromPort === $hostPort;
+    }
+
+    /**
+     * The value the pipeline gave this request for the property, never
+     * one the session holds, or null.
+     *
+     * @param string $engine
+     * @param string $key
+     * @return mixed
+     */
+    public static function processed_value($engine, $key)
+    {
+        $flowData = Pipeline::$data['flowData'] ?? null;
+        if ($flowData === null) {
+            return null;
+        }
+        try {
+            $property = $flowData->{$engine}->{$key};
+            return ($property->hasValue ?? false) ? $property->value : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     /**

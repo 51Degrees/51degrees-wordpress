@@ -3,10 +3,14 @@
  *
  * Asks the site for a new page id and the address of the 51Degrees client
  * script, which carries the page's transaction. The request is made by the
- * page and is never cached, so a cached page never shares a page id. When
- * the client script first completes, the sealed result goes back to the
- * site with the page id, and the site redeems it. A page id redeems once,
- * so later completions send nothing.
+ * page and is never cached, so a cached page never shares a page id. The
+ * site answers 204 where the visitor's session already holds a current
+ * HumanConfidence, and the page then runs nothing.
+ *
+ * When the client script first completes, the page sends the visitor's
+ * IdProbGlobal 51Did from the reply, and once the site has kept it, the
+ * sealed result with the page id, which the site redeems and keeps in the
+ * session. A page id redeems once, so later completions send nothing.
  *
  * The client script defines its own global fod. The plugin's fod stays the
  * global one, so the page code below is the only user of the client
@@ -20,23 +24,39 @@
 		return;
 	}
 
-	function post( address, body ) {
-		return window.fetch( address, {
+	function post( address, body, type ) {
+		const options = {
 			method: 'POST',
 			body,
 			credentials: 'same-origin',
 			cache: 'no-store',
-		} );
+		};
+		if ( type ) {
+			options.headers = { 'Content-Type': type };
+		}
+		return window.fetch( address, options );
 	}
 
-	function send( page, data ) {
+	function redeem( page, data ) {
 		const body = new URLSearchParams();
 		body.set(
 			'humanconfidence',
 			( ( data && data.derived ) || {} ).humanconfidence || ''
 		);
 		body.set( 'humanconfidencepage', page.page );
-		post( settings.redeem, body ).catch( function() {} );
+		return post( settings.redeem, body );
+	}
+
+	function send( page, data ) {
+		const did = ( ( data && data.fodid ) || {} ).idprobglobal;
+		if ( typeof did !== 'string' || did === '' ) {
+			return;
+		}
+		post( settings.did, did, 'text/plain' )
+			.then( function( response ) {
+				return response.status === 204 ? redeem( page, data ) : null;
+			} )
+			.catch( function() {} );
 	}
 
 	function load( page ) {

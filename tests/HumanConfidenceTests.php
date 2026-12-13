@@ -26,6 +26,9 @@ use fiftyone\pipeline\cloudrequestengine\DerivedCloudEngine;
 use Yoast\PHPUnitPolyfills\TestCases\TestCase;
 use Brain\Monkey\Functions;
 use Brain\Monkey\Filters;
+use fiftyone\pipeline\did\FodId;
+use SwanCommunity\Owid\Creator;
+use SwanCommunity\Owid\Crypto;
 
 /**
  * Human Confidence in the pipeline the plugin builds, with the cloud
@@ -43,6 +46,12 @@ class HumanConfidenceTests extends TestCase {
 
     /** @var string the temporary folder the test's transactions go in */
     private $folder = '';
+
+    /** @var array the values the session cookie was sent with, in order */
+    private $sent = [];
+
+    /** @var array the 51Dids whose signature was checked */
+    private $checked = [];
 
     public function set_up() {
         parent::set_up();
@@ -70,11 +79,28 @@ class HumanConfidenceTests extends TestCase {
         // Messages for properties with no value go to a file of their own.
         ini_set('error_log', tempnam(sys_get_temp_dir(), 'fiftyone-log'));
         Pipeline::reset();
+        Functions\when('wp_salt')->justReturn('the site salts');
+        $this->sent = [];
+        $sent = &$this->sent;
+        Patchwork\redefine('FiftyOneDegreesSessionCookie::send',
+            function ($value) use (&$sent) {
+                $sent[] = $value;
+                return true;
+            });
+        $this->checked = [];
+        $this->signature(FiftyOneDegreesDidSignature::VERIFIED);
+        $_COOKIE = [];
+        FiftyOneDegreesVisitorIdentity::reset();
     }
 
     public function tear_down() {
         $_POST = [];
-        unset($_SERVER['HTTP_USER_AGENT'], $_SERVER['REQUEST_URI']);
+        $_COOKIE = [];
+        unset($_SERVER['HTTP_USER_AGENT'], $_SERVER['REQUEST_URI'],
+            $_SERVER['HTTP_COOKIE'], $_SERVER['HTTP_SEC_FETCH_SITE'],
+            $_SERVER['HTTP_SEC_FETCH_MODE'], $_SERVER['HTTP_ORIGIN'],
+            $_SERVER['HTTP_HOST']);
+        FiftyOneDegreesVisitorIdentity::reset();
         self::remove($this->folder);
         Pipeline::reset();
         Patchwork\undoAll();
@@ -322,6 +348,54 @@ class HumanConfidenceTests extends TestCase {
         Pipeline::reset();
         Pipeline::process();
         return Pipeline::human_confidence_response();
+    }
+
+    /** The signature check answers as given, and records each 51Did. */
+    private function signature($answer) {
+        $checked = &$this->checked;
+        Patchwork\redefine('FiftyOneDegreesDidSignature::check',
+            function ($did, $key) use ($answer, &$checked) {
+                $checked[] = $did;
+                return $answer;
+            });
+    }
+
+    /** A 51Did as text, signed here. Flags 0x01 is non-marketing. */
+    private static function didText($matchKey = null, $flags = 0x01) {
+        $payload = chr($flags) . "\x00\x00\x00\x07" .
+            ($matchKey ?? random_bytes(32));
+        return (new Creator('test.example', Crypto::new()))
+            ->create($payload)->asBase64();
+    }
+
+    /** Posts the 51Did to the route that keeps it. */
+    private function postDid($text) {
+        $request = new class($text) {
+            private $body;
+            public function __construct($body) { $this->body = $body; }
+            public function get_body() { return $this->body; }
+        };
+        return Pipeline::did_response($request);
+    }
+
+    /** Starts the next request with the session cookie last sent. */
+    private function nextRequest() {
+        $_COOKIE = [FiftyOneDegreesSessionCookie::NAME => end($this->sent)];
+        FiftyOneDegreesVisitorIdentity::reset();
+        Pipeline::reset();
+    }
+
+    /** A session that holds a 51Did and, where given, a HumanConfidence. */
+    private function session($value = null, $source = null, $keptAt = null) {
+        $did = FodId::tryFromBase64(self::didText())->fodId;
+        $_COOKIE = [FiftyOneDegreesSessionCookie::NAME =>
+            FiftyOneDegreesSessionCookie::seal([
+                'id' => random_bytes(16),
+                'did' => $did->asByteArray(),
+                'code' => FiftyOneDegreesSessionCookie::code($value, $source),
+                'kept_at' => $keptAt ?? time(),
+            ])];
+        FiftyOneDegreesVisitorIdentity::reset();
     }
 
     private static function answer(array $derived) {
@@ -611,4 +685,271 @@ class HumanConfidenceTests extends TestCase {
         $this->assertCount(1, glob($this->folder .
             '/51degrees-human-confidence/*.transaction'));
     }
+
+    public function testPageRoute_GivesARequestWithNoSessionANewOne() {
+        $this->site(self::answer([]));
+
+        $response = Pipeline::human_confidence_page_response();
+
+        $this->assertSame(200, $response->get_status());
+        $this->assertCount(1, $this->sent);
+        $this->assertNotNull(
+            FiftyOneDegreesSessionCookie::open($this->sent[0]));
+    }
+
+    public function testPageRoute_KeepsTheSessionARequestCarries() {
+        $this->site(self::answer([]));
+        $this->session();
+
+        $response = Pipeline::human_confidence_page_response();
+
+        $this->assertSame(200, $response->get_status());
+        $this->assertSame([], $this->sent);
+    }
+
+    public function testPageRoute_AsksTheClientScriptForTheNonMarketing51Did() {
+        $this->site(self::answer([]));
+
+        $page = Pipeline::human_confidence_page_response()->get_data();
+
+        $this->assertStringEndsWith('&id.usage=non-marketing', $page['script']);
+    }
+
+    public function testPageRoute_RunsNothingWhereAHumanConfidenceIsHeld() {
+        $this->site(self::answer([]));
+        $this->session('Low', 'Passive');
+        $before = count(glob($this->folder . '/*/*') ?: []);
+
+        $response = Pipeline::human_confidence_page_response();
+
+        $this->assertSame(204, $response->get_status());
+        $this->assertNull($response->get_data());
+        $this->assertSame('no-store', $response->get_headers()['Cache-Control']);
+        $this->assertSame($before, count(glob($this->folder . '/*/*') ?: []));
+    }
+
+    public function testPageRoute_RunsAgainOnceTheHumanConfidenceIsOld() {
+        $this->site(self::answer([]));
+        $this->session('Low', 'Passive', time() - 24 * 3600 - 60);
+
+        $this->assertSame(200,
+            Pipeline::human_confidence_page_response()->get_status());
+    }
+
+    public function testDidRoute_KeepsAVerified51Did() {
+        $this->site(self::answer([]));
+        $text = self::didText();
+
+        $response = $this->postDid($text);
+
+        $this->assertSame(204, $response->get_status());
+        $this->assertSame('no-store', $response->get_headers()['Cache-Control']);
+        $this->assertCount(1, $this->checked);
+        $this->nextRequest();
+        $this->assertTrue(FiftyOneDegreesVisitorIdentity::has_did());
+        $this->assertSame(base64_decode($text),
+            FiftyOneDegreesVisitorIdentity::state()['did']);
+    }
+
+    public function testDidRoute_TakesTheUrlSafeAlphabet() {
+        $this->site(self::answer([]));
+        $text = self::didText();
+
+        $response = $this->postDid(rtrim(strtr($text, '+/', '-_'), '='));
+
+        $this->assertSame(204, $response->get_status());
+        $this->nextRequest();
+        $this->assertSame(base64_decode($text),
+            FiftyOneDegreesVisitorIdentity::state()['did']);
+    }
+
+    public function testDidRoute_RefusesAPostFromAnotherSite() {
+        $this->site(self::answer([]));
+        $_SERVER['HTTP_SEC_FETCH_SITE'] = 'cross-site';
+
+        $this->assertSame(403, $this->postDid(self::didText())->get_status());
+        $_SERVER['HTTP_SEC_FETCH_SITE'] = 'same-origin';
+        $_SERVER['HTTP_SEC_FETCH_MODE'] = 'navigate';
+        $this->assertSame(403, $this->postDid(self::didText())->get_status());
+        unset($_SERVER['HTTP_SEC_FETCH_SITE'], $_SERVER['HTTP_SEC_FETCH_MODE']);
+        $_SERVER['HTTP_HOST'] = 'wp.example.com';
+        $_SERVER['HTTP_ORIGIN'] = 'https://other.example.com';
+        $this->assertSame(403, $this->postDid(self::didText())->get_status());
+
+        $this->assertSame([], $this->sent);
+        $this->assertSame([], $this->checked);
+    }
+
+    public function testDidRoute_TakesAPostFromThePage() {
+        $this->site(self::answer([]));
+        $_SERVER['HTTP_SEC_FETCH_SITE'] = 'same-origin';
+        $_SERVER['HTTP_SEC_FETCH_MODE'] = 'cors';
+        $this->assertSame(204, $this->postDid(self::didText())->get_status());
+
+        unset($_SERVER['HTTP_SEC_FETCH_SITE'], $_SERVER['HTTP_SEC_FETCH_MODE']);
+        $_SERVER['HTTP_HOST'] = 'wp.example.com';
+        $_SERVER['HTTP_ORIGIN'] = 'https://wp.example.com';
+        $this->assertSame(204, $this->postDid(self::didText())->get_status());
+    }
+
+    public function testDidRoute_RefusesWhatIsNotAProbabilisticNonMarketing51Did() {
+        $this->site(self::answer([]));
+
+        $this->assertSame(400, $this->postDid('')->get_status());
+        $this->assertSame(400, $this->postDid('not a 51Did')->get_status());
+        $this->assertSame(400, $this->postDid(
+            base64_encode(random_bytes(150)))->get_status());
+        // 0x03 is standard marketing, and 0x41 a random 51Did.
+        $this->assertSame(400, $this->postDid(
+            self::didText(null, 0x03))->get_status());
+        $this->assertSame(400, $this->postDid(
+            self::didText(random_bytes(16), 0x41))->get_status());
+
+        $this->assertSame([], $this->sent);
+        $this->assertSame([], $this->checked);
+    }
+
+    public function testDidRoute_RefusesASignatureThatFails() {
+        $this->site(self::answer([]));
+        $this->signature(FiftyOneDegreesDidSignature::REFUSED);
+
+        $this->assertSame(400, $this->postDid(self::didText())->get_status());
+        $this->assertSame([], $this->sent);
+    }
+
+    public function testDidRoute_AnswersUnavailableWhenTheSignatureCannotBeChecked() {
+        $this->site(self::answer([]));
+        $this->signature(FiftyOneDegreesDidSignature::UNAVAILABLE);
+
+        $this->assertSame(503, $this->postDid(self::didText())->get_status());
+        $this->assertSame([], $this->sent);
+    }
+
+    public function testDidRoute_KeepsNothingWithoutHumanConfidence() {
+        $this->site(self::answer([]));
+        $this->options[Options::LICENSE_KEY] = '';
+
+        $this->assertSame(204, $this->postDid(self::didText())->get_status());
+        $this->assertSame([], $this->sent);
+        $this->assertSame([], $this->checked);
+    }
+
+    public function testInit_DoesNotProcessTheRequestToKeepA51Did() {
+        $this->site(self::answer([]));
+        $calls = count($this->calls);
+        $_SERVER['REQUEST_URI'] = '/wp-json/fiftyonedegrees/v4/humanconfidence/did';
+
+        FiftyoneService::fiftyonedegrees_init();
+
+        $this->assertNull(Pipeline::$data);
+        $this->assertCount($calls, $this->calls);
+    }
+
+    public function testRedeem_KeepsARedeemedValueForThe51DidHeld() {
+        $this->site(self::answer(['humanconfidence' => 'High',
+            'humanconfidencesource' => 'Active']));
+        $this->postDid(self::didText());
+        $this->nextRequest();
+        $page = $this->newPage();
+        $written = count($this->sent);
+
+        $this->redeem($page['page']);
+
+        $this->assertCount($written + 1, $this->sent);
+        $this->nextRequest();
+        $this->assertSame('High', FiftyOneDegreesVisitorIdentity::human_confidence());
+        $this->assertSame('Active',
+            FiftyOneDegreesVisitorIdentity::human_confidence_source());
+    }
+
+    public function testRedeem_NeverKeepsAValueThatWasNotRedeemed() {
+        $this->site(self::answer(['humanconfidence' => 'Medium',
+            'humanconfidencesource' => null]));
+        $this->postDid(self::didText());
+        $this->nextRequest();
+        $page = $this->newPage();
+        $written = count($this->sent);
+
+        $this->redeem($page['page']);
+
+        $this->assertCount($written, $this->sent);
+        $this->assertNull(FiftyOneDegreesVisitorIdentity::human_confidence());
+    }
+
+    public function testRedeem_KeepsNothingWithoutA51Did() {
+        $this->site(self::answer(['humanconfidence' => 'High',
+            'humanconfidencesource' => 'Active']));
+        $page = $this->newPage();
+
+        $this->redeem($page['page']);
+
+        $this->assertSame([], $this->sent);
+        $this->assertSame('High', Pipeline::get('derived', 'humanconfidence'));
+    }
+
+    public function testRedeem_KeepsNothingFromAPostOfAnotherSite() {
+        $this->site(self::answer(['humanconfidence' => 'High',
+            'humanconfidencesource' => 'Active']));
+        $this->postDid(self::didText());
+        $this->nextRequest();
+        $page = $this->newPage();
+        $written = count($this->sent);
+        $_SERVER['HTTP_SEC_FETCH_SITE'] = 'cross-site';
+
+        $this->redeem($page['page']);
+
+        $this->assertCount($written, $this->sent);
+    }
+
+    public function testFeatures_ReadTheHumanConfidenceTheSessionHolds() {
+        $this->site(self::answer(['humanconfidence' => self::SEALED]),
+            ['device' => ['IsMobile'], 'derived' => ['HumanConfidence']]);
+        $this->session('Low', 'Passive');
+        $_SERVER['HTTP_USER_AGENT'] = 'agent';
+
+        Pipeline::process();
+
+        $this->assertSame('Low', Pipeline::get('derived', 'humanconfidence'));
+        $this->assertSame('Passive',
+            Pipeline::get('derived', 'humanconfidencesource'));
+        $this->assertSame('False', Pipeline::get('device', 'ismobile'));
+        $json = Pipeline::getJSON();
+        $this->assertSame('Low', $json['derived']['humanconfidence']);
+        $this->assertArrayNotHasKey('humanconfidencenullreason', $json['derived']);
+        // The key does not include HumanConfidenceSource, so the result
+        // does not list it.
+        $this->assertArrayNotHasKey('humanconfidencesource', $json['derived']);
+    }
+
+    public function testFeatures_SeeWhatThePipelineGivesUntilAValueIsKept() {
+        $this->site(self::answer(['humanconfidence' => self::SEALED]));
+        $this->session();
+        $_SERVER['HTTP_USER_AGENT'] = 'agent';
+
+        Pipeline::process();
+
+        $this->assertNull(Pipeline::get('derived', 'humanconfidence'));
+        $json = Pipeline::getJSON();
+        $this->assertNull($json['derived']['humanconfidence']);
+        $this->assertArrayHasKey('humanconfidencenullreason', $json['derived']);
+    }
+
+    public function testProcess_TheSessionCookieNeverReachesTheCloud() {
+        $this->site(self::answer([]));
+        $this->session('Low', 'Passive');
+        $value = $_COOKIE[FiftyOneDegreesSessionCookie::NAME];
+        $_COOKIE['other'] = 'kept';
+        $_SERVER['HTTP_COOKIE'] = 'other=kept; ' .
+            FiftyOneDegreesSessionCookie::NAME . '=' . $value;
+        $_SERVER['HTTP_USER_AGENT'] = 'agent';
+
+        Pipeline::process();
+
+        $call = end($this->calls);
+        $this->assertArrayNotHasKey(FiftyOneDegreesSessionCookie::NAME, $call);
+        $this->assertSame('kept', $call['other']);
+        $this->assertSame('other=kept', $call['cookie']);
+        $this->assertStringNotContainsString($value, json_encode($call));
+    }
 }
+
