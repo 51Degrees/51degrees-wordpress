@@ -33,9 +33,14 @@ pytestmark = pytest.mark.skipif(
 
 # Records the result of each fetch the page makes, so the test can read
 # what the site gave back for the sealed result.
+# Tests share a browser, so a page can get the recorder more than once. It
+# records each fetch once.
 FETCH_RECORDER = r"""
-window.__fiftyoneFetches = [];
 (function () {
+  if (window.__fiftyoneFetches) {
+    return;
+  }
+  window.__fiftyoneFetches = [];
   var original = window.fetch;
   window.fetch = function (address, options) {
     var url = String(address);
@@ -47,6 +52,40 @@ window.__fiftyoneFetches = [];
       return response;
     });
   };
+})();
+"""
+
+
+# Makes every fod's complete handlers run twice for each completion, to show
+# the page still sends its sealed result once.
+COMPLETE_TWICE = r"""
+window.__fiftyoneCompletions = [];
+(function () {
+  var current;
+  function twice(manager) {
+    if (!manager || typeof manager.complete !== 'function' ||
+        manager.__twice) {
+      return manager;
+    }
+    var index = window.__fiftyoneCompletions.push(0) - 1;
+    var complete = manager.complete;
+    manager.complete = function (handler) {
+      var rest = Array.prototype.slice.call(arguments, 1);
+      var both = function (data) {
+        window.__fiftyoneCompletions[index] += 2;
+        handler(data);
+        handler(data);
+      };
+      return complete.apply(this, [both].concat(rest));
+    };
+    manager.__twice = true;
+    return manager;
+  }
+  Object.defineProperty(window, 'fod', {
+    configurable: true,
+    get: function () { return current; },
+    set: function (value) { current = twice(value); }
+  });
 })();
 """
 
@@ -120,23 +159,32 @@ def test_page_ids_come_from_an_uncached_request(with_license_key):
     assert not _holds_license_key(first.text), 'The License Key reached the page'
 
 
+def _redeems(browser):
+    """The calls the page made to the redeem route, after waiting for the
+    first and then a few seconds more for any other."""
+    deadline = time.time() + 40
+    redeems = []
+    while not redeems and time.time() < deadline:
+        time.sleep(0.5)
+        redeems = [fetch for fetch in browser.execute_script(
+            'return window.__fiftyoneFetches || []')
+            if re.search(r'/humanconfidence/?$', fetch['url'].split('&')[0])]
+    time.sleep(5)
+    return [fetch for fetch in browser.execute_script(
+        'return window.__fiftyoneFetches || []')
+        if re.search(r'/humanconfidence/?$', fetch['url'].split('&')[0])]
+
+
 def test_page_view_redeems_human_confidence(with_license_key, browser):
     browser.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument',
                             {'source': FETCH_RECORDER})
     browser.get(_base() + '/')
 
-    redeemed = None
-    deadline = time.time() + 40
-    while redeemed is None and time.time() < deadline:
-        for fetch in browser.execute_script(
-                'return window.__fiftyoneFetches || []'):
-            if re.search(r'/humanconfidence/?$', fetch['url'].split('&')[0]):
-                redeemed = fetch
-        time.sleep(0.5)
+    redeems = _redeems(browser)
 
-    assert redeemed is not None, 'The page never sent its sealed result'
-    assert redeemed['status'] == 200
-    result = json.loads(redeemed['body'])
+    assert len(redeems) == 1, 'The page must send its sealed result once'
+    assert redeems[0]['status'] == 200
+    result = json.loads(redeems[0]['body'])
     if isinstance(result, str):
         result = json.loads(result)
     derived = result.get('derived') or {}
@@ -146,3 +194,18 @@ def test_page_view_redeems_human_confidence(with_license_key, browser):
     # includes it.
     if 'humanconfidencesource' in derived:
         assert derived['humanconfidencesource'] in SOURCES
+
+
+def test_page_sends_once_when_complete_runs_twice(with_license_key, browser):
+    browser.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument',
+                            {'source': COMPLETE_TWICE})
+    browser.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument',
+                            {'source': FETCH_RECORDER})
+    browser.get(_base() + '/')
+
+    redeems = _redeems(browser)
+    completions = browser.execute_script(
+        'return window.__fiftyoneCompletions || []')
+
+    assert max(completions or [0]) >= 2, 'complete did not run twice'
+    assert len(redeems) == 1, 'The page must send its sealed result once'

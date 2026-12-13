@@ -3,9 +3,10 @@
  *
  * Asks the site for a new page id and the address of the 51Degrees client
  * script, which carries the page's transaction. The request is made by the
- * page and is never cached, so a cached page never shares a page id. Each
- * time the client script completes, the sealed result goes back to the site
- * with the page id, and the site redeems it.
+ * page and is never cached, so a cached page never shares a page id. When
+ * the client script first completes, the sealed result goes back to the
+ * site with the page id, and the site redeems it. A page id redeems once,
+ * so later completions send nothing.
  *
  * The client script defines its own global fod. The plugin's fod stays the
  * global one, so the page code below is the only user of the client
@@ -52,7 +53,12 @@
 			if ( ! pageFod || pageFod === siteFod || ! pageFod.complete ) {
 				return;
 			}
+			let sent = false;
 			pageFod.complete( function( data ) {
+				if ( sent ) {
+					return;
+				}
+				sent = true;
 				send( page, data );
 			} );
 		};
