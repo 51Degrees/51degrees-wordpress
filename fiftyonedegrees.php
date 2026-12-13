@@ -116,6 +116,7 @@ class Fiftyonedegrees {
         require_once __DIR__ . '/includes/fiftyone-service.php';
         require_once __DIR__ . '/includes/ga-service.php';
         require_once __DIR__ . '/includes/ga-tracking-gtag.php';
+        require_once __DIR__ . '/includes/consent-api.php';
         require_once __DIR__ . '/options.php';
         require_once __DIR__ . '/includes/suspicious-activity.php';
         require_once __DIR__ . '/includes/oauth-state.php';
@@ -153,6 +154,7 @@ class Fiftyonedegrees {
 
     function setup_wp_filters() {
         $this->fiftyone_service->setup_wp_filters(plugin_basename(__FILE__));
+        FiftyOneDegreesConsentApi::setup(plugin_basename(__FILE__));
     }
     
     function delete_options() {
