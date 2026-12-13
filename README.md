@@ -329,6 +329,28 @@ visitor actually clicks a button.
 When PMP is disabled the plugin emits no `<script>` tag.
 
 
+## WP Consent API
+
+The plugin works with the [WP Consent API](https://wordpress.org/plugins/wp-consent-api/).
+Where the API is installed, the plugin says that it uses it and registers
+each cookie its settings set, so a consent banner plugin that supports the
+API can list them.
+
+| Cookie | Category | Lifetime | What it is for |
+| --- | --- | --- | --- |
+| `51D_SessionId` | functional | Session | Human Confidence and the 51Did, where Human Confidence is on |
+| `51D_GetHighEntropyValues`, `51D_HasWebDriver`, `51D_IsVisible`, `51D_ThirdPartyCookiesEnabled` | functional | Session | Device detection. The 51Degrees page script sets them |
+| `__mtm_pref`, `__51d_pmp_share` | functional | 400 days | The visitor's choice in PMP, where PMP is on |
+| `_ga`, `_ga_<measurement ID>` | statistics | 400 days | Google Analytics, where it is on |
+
+Google Analytics waits for consent to statistics. The page loads gtag.js
+and sends the fod event only once `wp_has_consent('statistics')` is true,
+and starts Google Analytics on the same page, without a reload, when the
+visitor allows statistics. With no consent banner plugin the API gives
+consent, and without the API Google Analytics starts once the page has been
+read. Nothing else waits for consent, because Human Confidence, the 51Did,
+device detection and the PMP choice are functional.
+
 ## Developer information and advanced features
 
 ### Value replacement
