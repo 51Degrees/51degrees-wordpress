@@ -41,6 +41,7 @@
       <file>tests/Ga4PropertyServiceTests.php</file>
       <file>tests/Ga4DimensionServiceTests.php</file>
       <file>tests/HumanConfidenceTests.php</file>
+      <file>tests/SessionCookieTests.php</file>
     </testsuite>
     <testsuite name="Integration">
       <file>tests/PipelineTests.php</file>
