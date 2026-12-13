@@ -164,10 +164,20 @@
         in a page.
     </li>
     <li>
-        The values reach value replacement, conditional blocks, the
-        JavaScript results and Google Analytics from the next page view on,
-        when a PHP session is active on the site. Without one only the
-        response to the request that redeems them has them.
+        The plugin's PHP keeps the visitor's 51Did and the redeemed values
+        in one cookie, <code>51D_SessionId</code>, which holds a random ID
+        for the browser session, the 51Did, HumanConfidence,
+        HumanConfidenceSource and when they were kept. Its value is
+        encrypted under a key derived from the site's salts. It is
+        <code>HttpOnly</code>, <code>Secure</code> and
+        <code>SameSite=Lax</code>, has no expiry, so it
+        ends with the browser session, and is never sent to the 51Degrees
+        cloud.
+        Value replacement, conditional blocks, the JavaScript results and
+        Google Analytics have the values from the next page view on, for 24
+        hours. Browsers keep a <code>Secure</code> cookie only on https and
+        <code>localhost</code>, so on a plain http site only the response to
+        the request that redeems the values has them.
     </li>
     <li>
         Where the site sets a Content Security Policy, allow

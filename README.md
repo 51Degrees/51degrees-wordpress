@@ -112,13 +112,37 @@ site once, which redeems it. A sealed result that can't be redeemed gives
 `Medium`, with no HumanConfidenceSource. Without a License Key, or with a
 Resource Key that does not include HumanConfidence, nothing changes.
 
-The redeemed values reach the plugin's features like any other property,
-in the request that redeems them. When a PHP session is active on your
-site, the plugin keeps them in the session as it does other results. Value
-replacement, conditional blocks, the `fod` JavaScript results and Google
-Analytics custom dimensions then have them from the next page view on.
-Without a session only the response to the request that redeems them has
-them.
+The page sends the visitor's 51Did from the client script's reply
+first, and the sealed result only once the site has kept the 51Did. The
+site keeps the 51Did only when it is a probabilistic 51Did made for
+non-marketing use whose signature verifies against the 51Degrees signing
+keys, which it fetches with the Resource Key.
+
+The plugin's PHP keeps the 51Did and the redeemed values in one cookie,
+`51D_SessionId`. It holds a random ID for the browser session, the
+visitor's 51Did, HumanConfidence, HumanConfidenceSource and when they were
+kept. Its value is encrypted with AES-256-GCM under a key derived from the
+site's salts (`wp_salt()`), so only the site can read or change it. It is
+`HttpOnly`, `Secure` and `SameSite=Lax`, for the whole site, and has no
+expiry, so it ends with the browser session. The plugin sets it only in the
+responses to its own Human Confidence requests, which are never cached,
+and never in a page. It never sends the cookie to the 51Degrees cloud.
+
+Value replacement, conditional blocks, the `fod` JavaScript results and
+Google Analytics custom dimensions have the values from the next page view
+on, for 24 hours after they were kept. Until then they have what they had
+before, which is no value with its reason. While the cookie holds a
+current value, pages ask for no page id and load no client script.
+
+Browsers keep a `Secure` cookie only for a site served over https, and for
+`localhost`. On a plain http site there is no cookie, and only the response
+to the request that redeems the values has them. Every server of a site
+must have the same salts in `wp-config.php`, and changing the salts ends
+every visitor's session. Where `wp-config.php` still holds the default
+phrases, WordPress makes salts of its own and keeps them in the database.
+
+When a PHP session is active on your site, the plugin also keeps its
+results in the session as before.
 
 A page cache can serve the same page to many visitors, as each page asks
 for its page id with a request that is never cached.
@@ -168,9 +192,10 @@ experience. PMP keeps the choice in a first-party cookie named
 whether the visitor shared the choice across sites. Both cookies are set
 with `Path=/` and no `Domain`, because the plugin does not set PMP's
 `data-cookie-domain` attribute. The choice also reaches publisher code
-through the `window.onPMPCompletion` callback. The plugin's PHP sets no
-cookies and stores no preference on the server, but turning PMP on adds
-a script that sets the two cookies above. [Preferences](https://51degrees.com/documentation/_identifiers__p_m_p__preferences.html?utm_source=github&utm_medium=readme&utm_campaign=51degrees-wordpress&utm_content=readme.md&utm_term=pmp-cookies)
+through the `window.onPMPCompletion` callback. The plugin's PHP stores
+no preference on the server, and the only cookie it sets is
+`51D_SessionId`, for Human Confidence. Turning PMP on adds a script that
+sets the two cookies above. [Preferences](https://51degrees.com/documentation/_identifiers__p_m_p__preferences.html?utm_source=github&utm_medium=readme&utm_campaign=51degrees-wordpress&utm_content=readme.md&utm_term=pmp-cookies)
 describes both cookies.
 
 PMP fetches the rest of itself from the cloud once the loader

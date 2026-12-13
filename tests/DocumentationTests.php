@@ -94,6 +94,22 @@ class DocumentationTests extends TestCase
     }
 
     /**
+     * The session cookie is named, with what it is, wherever Human
+     * Confidence is described.
+     */
+    public function testSessionCookieIsDescribed()
+    {
+        foreach (['README.md', 'readme.txt', 'help.php'] as $file) {
+            $text = self::read($file);
+
+            self::assertStringContainsString('51D_SessionId', $text, $file);
+            self::assertStringContainsString('HttpOnly', $text, $file);
+            self::assertStringContainsString('ends with the browser session', $text, $file);
+            self::assertStringNotContainsString('sets no cookies', $text, $file);
+        }
+    }
+
+    /**
      * Manual installation points at this plugin's WordPress.org page and
      * the folder its zip unpacks to.
      */

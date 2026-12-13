@@ -181,8 +181,10 @@ class FiftyoneService {
             return;
         }
 
-        // The request for a Human Confidence page needs no processing.
-        if (self::is_rest_request('humanconfidence/page')) {
+        // The requests for a Human Confidence page and to keep a 51Did
+        // need no processing.
+        if (self::is_rest_request('humanconfidence/page') ||
+            self::is_rest_request('humanconfidence/did')) {
             return;
         }
 
@@ -469,6 +471,13 @@ class FiftyoneService {
             'methods' => 'POST',
             'args' => array(),
             'callback' => array('Pipeline', 'human_confidence_page_response'),
+            'permission_callback' => '__return_true'
+        ));
+        // The 51Did the page sends, kept in the session cookie.
+        register_rest_route('fiftyonedegrees/v4', 'humanconfidence/did', array(
+            'methods' => 'POST',
+            'args' => array(),
+            'callback' => array('Pipeline', 'did_response'),
             'permission_callback' => '__return_true'
         ));
         // The sealed Human Confidence result the page sends back.
@@ -881,6 +890,7 @@ class FiftyoneService {
                 'fiftyonedegrees-human-confidence',
                 'window.fiftyonedegreesHumanConfidence = ' . wp_json_encode(array(
                     'page' => Pipeline::getRestEndpoint('humanconfidence/page'),
+                    'did' => Pipeline::getRestEndpoint('humanconfidence/did'),
                     'redeem' => Pipeline::getRestEndpoint('humanconfidence'),
                 )) . ';',
                 'before');

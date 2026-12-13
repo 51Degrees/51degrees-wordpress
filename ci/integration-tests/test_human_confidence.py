@@ -2,9 +2,11 @@
 
 With a Resource Key that includes HumanConfidence and a License Key valid
 for Human Confidence, the page gets a page id from the site, loads the
-51Degrees client script, and sends the sealed result back. The site
-redeems it, so the result the page gets back holds HumanConfidence as
-High, Medium or Low, never a sealed result.
+51Degrees client script, and sends the visitor's 51Did and then the
+sealed result back. The site keeps the 51Did and the redeemed
+HumanConfidence in the session cookie, so the next page view runs nothing
+and its JSON result holds HumanConfidence as High, Medium or Low, which
+only a kept, redeemed value gives.
 
 The License Key is read from _51DEGREES_LICENSE_KEY. The tests are skipped
 without it.
@@ -159,6 +161,34 @@ def test_page_ids_come_from_an_uncached_request(with_license_key):
     assert not _holds_license_key(first.text), 'The License Key reached the page'
 
 
+def _new_browser_session(browser):
+    """Starts a browser session with no cookies or stored results for the
+    site, as tests share a browser. The client script gives a 51Did only on
+    the call that carries the browser tests' answers, and a tab that has
+    stored them does not run the tests again."""
+    browser.get(_base() + '/wp-login.php')
+    browser.delete_all_cookies()
+    browser.execute_script('sessionStorage.clear(); localStorage.clear();')
+
+
+def _fetches(browser, route):
+    return [fetch for fetch in browser.execute_script(
+        'return window.__fiftyoneFetches || []')
+        if re.search(r'/' + route + r'/?$', fetch['url'].split('&')[0])]
+
+
+def _json_result(browser):
+    """The JSON result the site gives this browser session."""
+    browser.set_script_timeout(30)
+    return browser.execute_async_script(r"""
+      var done = arguments[arguments.length - 1];
+      fetch(arguments[0], {method: 'POST', credentials: 'same-origin'})
+        .then(function (r) { return r.json(); })
+        .then(function (j) { done(typeof j === 'string' ? JSON.parse(j) : j); })
+        .catch(function () { done(null); });
+    """, _base() + '/?rest_route=/fiftyonedegrees/v4/json')
+
+
 def _redeems(browser):
     """The calls the page made to the redeem route, after waiting for the
     first and then a few seconds more for any other."""
@@ -176,6 +206,7 @@ def _redeems(browser):
 
 
 def test_page_view_redeems_human_confidence(with_license_key, browser):
+    _new_browser_session(browser)
     browser.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument',
                             {'source': FETCH_RECORDER})
     browser.get(_base() + '/')
@@ -197,6 +228,7 @@ def test_page_view_redeems_human_confidence(with_license_key, browser):
 
 
 def test_page_sends_once_when_complete_runs_twice(with_license_key, browser):
+    _new_browser_session(browser)
     browser.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument',
                             {'source': COMPLETE_TWICE})
     browser.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument',
@@ -209,3 +241,35 @@ def test_page_sends_once_when_complete_runs_twice(with_license_key, browser):
 
     assert max(completions or [0]) >= 2, 'complete did not run twice'
     assert len(redeems) == 1, 'The page must send its sealed result once'
+
+
+def test_next_page_view_runs_nothing_after_a_redeem(with_license_key, browser):
+    _new_browser_session(browser)
+    browser.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument',
+                            {'source': FETCH_RECORDER})
+    browser.get(_base() + '/')
+    redeems = _redeems(browser)
+    assert len(redeems) == 1, 'The page must send its sealed result once'
+    assert [fetch['status'] for fetch in _fetches(
+        browser, 'humanconfidence/did')] == [204], (
+        'The site must keep the 51Did the page sends')
+    cookie = browser.get_cookie('51D_SessionId')
+    assert cookie, 'The site must set the session cookie'
+    assert cookie['httpOnly'] and cookie['secure']
+    assert cookie['sameSite'] == 'Lax'
+    assert 'expiry' not in cookie, 'The cookie must end with the session'
+
+    browser.get(_base() + '/')
+    deadline = time.time() + 20
+    pages = []
+    while not pages and time.time() < deadline:
+        time.sleep(0.5)
+        pages = _fetches(browser, 'humanconfidence/page')
+    time.sleep(3)
+
+    assert [fetch['status'] for fetch in pages] == [204], (
+        'The next page view must run nothing, so the redeemed value was not kept')
+    assert _fetches(browser, 'humanconfidence') == []
+    derived = (_json_result(browser) or {}).get('derived') or {}
+    assert derived.get('humanconfidence') in LEVELS, (
+        'The JSON result must hold the kept HumanConfidence')
