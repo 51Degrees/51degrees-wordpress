@@ -25,6 +25,7 @@ use fiftyone\pipeline\cloudrequestengine\CloudEngine;
 use fiftyone\pipeline\cloudrequestengine\DerivedCloudEngine;
 use Yoast\PHPUnitPolyfills\TestCases\TestCase;
 use Brain\Monkey\Functions;
+use Brain\Monkey\Filters;
 
 /**
  * Human Confidence in the pipeline the plugin builds, with the cloud
@@ -546,5 +547,68 @@ class HumanConfidenceTests extends TestCase {
 
         $this->assertNull(Pipeline::$data);
         $this->assertCount($calls, $this->calls);
+    }
+
+    public function testFolder_IsOneForEachSite() {
+        $site = defined('ABSPATH') ? ABSPATH : dirname(__DIR__);
+
+        $folder = Pipeline::human_confidence_folder();
+
+        $this->assertSame($this->folder . DIRECTORY_SEPARATOR .
+            '51degrees-human-confidence-' .
+            substr(hash('sha256', $site), 0, 12), $folder);
+        $this->assertMatchesRegularExpression(
+            '/51degrees-human-confidence-[0-9a-f]{12}$/', $folder);
+    }
+
+    public function testFolder_FromTheFilterIsUsedByThePageAndTheRedeem() {
+        $shared = $this->folder . DIRECTORY_SEPARATOR . 'shared';
+        Filters\expectApplied('fiftyonedegrees_human_confidence_folder')
+            ->andReturn($shared);
+        $this->site(self::answer(['humanconfidence' => 'High',
+            'humanconfidencesource' => 'Active']));
+
+        $page = $this->newPage();
+
+        $this->assertCount(1, glob($shared . '/*.transaction'));
+        $this->assertSame([], glob($this->folder .
+            '/51degrees-human-confidence*/*.transaction') ?: []);
+
+        $this->redeem($page['page']);
+
+        $this->assertSame($page['transaction'], end($this->calls)['transaction']);
+        $this->assertSame('High', Pipeline::get('derived', 'humanconfidence'));
+        $this->assertSame([], glob($shared . '/*.transaction') ?: []);
+    }
+
+    public function testFolder_AChangedFilterWaitsForTheNextBuild() {
+        $built = $this->folder . DIRECTORY_SEPARATOR . 'built';
+        $later = $this->folder . DIRECTORY_SEPARATOR . 'later';
+        $folder = $built;
+        Filters\expectApplied('fiftyonedegrees_human_confidence_folder')
+            ->andReturnUsing(function () use (&$folder) {
+                return $folder;
+            });
+        $this->site(self::answer(['humanconfidence' => 'Low',
+            'humanconfidencesource' => 'Passive']));
+        $folder = $later;
+
+        $page = $this->newPage();
+        $this->redeem($page['page']);
+
+        $this->assertFalse(is_dir($later));
+        $this->assertSame('Low', Pipeline::get('derived', 'humanconfidence'));
+        $this->assertSame('Passive',
+            Pipeline::get('derived', 'humanconfidencesource'));
+    }
+
+    public function testFolder_APipelineWithoutOneUsesThePackageDefault() {
+        $this->site(self::answer([]));
+        unset($this->options[Options::PIPELINE]['human_confidence_folder']);
+
+        $this->newPage();
+
+        $this->assertCount(1, glob($this->folder .
+            '/51degrees-human-confidence/*.transaction'));
     }
 }

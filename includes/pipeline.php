@@ -121,11 +121,17 @@ class Pipeline
 
         $error = null;
 
+        // The engine redeems from this folder, and is kept with the pipeline,
+        // so the folder is kept beside it for the pages to use.
+        $folder = Pipeline::human_confidence_folder();
+
         try {
             $settings = [
                 'resourceKey'        => $resourceKey,
                 'httpClient'         => new FiftyOneDegreesWpHttpClient(),
                 'cloudRequestOrigin' => FiftyOneDegreesWpHttpClient::defaultOrigin(),
+                'humanConfidenceTransactions' =>
+                    new HumanConfidenceTransactions($folder),
             ];
             // The License Key lets the engine redeem a sealed Human
             // Confidence result. The engine sends it with every call.
@@ -184,6 +190,7 @@ class Pipeline
             'pipeline' => $pipeline,
             'available_engines' => $engines,
             'engine_properties' => $engineProperties,
+            'human_confidence_folder' => $folder,
             'error' => $error
         ];
     }
@@ -506,6 +513,29 @@ class Pipeline
     }
 
     /**
+     * The folder the Human Confidence transactions are kept in, for both
+     * the page and the engine that redeems. It is in the system's temporary
+     * folder, with a short hash of the site's folder in its name, so two
+     * sites on one host never share it. The filter
+     * fiftyonedegrees_human_confidence_folder can give another, such as a
+     * folder that the servers of a site on more than one machine share.
+     * The pipeline keeps the folder it was built with, so a new folder is
+     * used once the pipeline is built again.
+     *
+     * @return string the folder
+     */
+    public static function human_confidence_folder()
+    {
+        $site = defined('ABSPATH') ? ABSPATH : dirname(__DIR__);
+        $folder = sys_get_temp_dir() . DIRECTORY_SEPARATOR .
+            HumanConfidenceTransactions::DEFAULT_FOLDER_NAME . '-' .
+            substr(hash('sha256', $site), 0, 12);
+        return (string) apply_filters(
+            'fiftyonedegrees_human_confidence_folder',
+            $folder);
+    }
+
+    /**
      * A new page for Human Confidence, being its page id and the address
      * of the 51Degrees client script, which carries the page's transaction.
      * The transaction is kept on this server until the page sends its
@@ -519,8 +549,14 @@ class Pipeline
         if (!Pipeline::human_confidence_enabled()) {
             return null;
         }
+        // The page's transaction goes in the folder the cached engine
+        // redeems from. A pipeline built without one recorded uses the
+        // package's default folder, as its engine does.
+        $cached = get_option(Options::PIPELINE);
+        $folder = $cached['human_confidence_folder'] ?? null;
         try {
-            $page = (new HumanConfidenceTransactions())->newPage();
+            $page = (new HumanConfidenceTransactions(
+                is_string($folder) && $folder !== '' ? $folder : null))->newPage();
             return [
                 'page' => $page->pageId(),
                 'script' => $page->scriptUrl(
