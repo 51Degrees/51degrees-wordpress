@@ -89,8 +89,8 @@
                         plugin gives each visitor's HumanConfidence and
                         HumanConfidenceSource. Get a License Key from
                         <a href="https://51degrees.com/configure/?utm_source=code&utm_medium=comment&utm_campaign=51degrees-wordpress&utm_content=setup.php&utm_term=license-key" target="_blank">the Configurator</a>.
-                        The License Key stays on this server and never
-                        reaches a page.
+                        The plugin sends the License Key only to the 51Degrees
+                        cloud, and never puts it in a page.
                     </p>
                 </td>
             </tr>

@@ -41,7 +41,8 @@ class Options
 
     /**
      * Key for storing the License Key the pipeline redeems Human Confidence
-     * with. It never reaches a page.
+     * with. The plugin sends it only to the 51Degrees cloud, and never puts
+     * it in a page.
      */
     const LICENSE_KEY = "fiftyonedegrees_license_key";
 
