@@ -190,6 +190,39 @@
     </li>
 </ul>
 
+<h3>WP Consent API</h3>
+
+<p>
+    The plugin works with the
+    <a href="https://wordpress.org/plugins/wp-consent-api/" target="_blank">WP Consent API</a>.
+    Where the API is installed, the plugin registers each cookie its
+    settings set, so a consent banner plugin that supports the API can
+    list them.
+</p>
+<ul style="list-style: disc; padding-left: 1.5em;">
+    <li>
+        Functional: <code>51D_SessionId</code> (Human Confidence and the
+        51Did), the 51Degrees page script's
+        <code>51D_GetHighEntropyValues</code>, <code>51D_HasWebDriver</code>,
+        <code>51D_IsVisible</code> and
+        <code>51D_ThirdPartyCookiesEnabled</code> (device detection), and
+        PMP's <code>__mtm_pref</code> and <code>__51d_pmp_share</code>.
+    </li>
+    <li>
+        Statistics: Google Analytics' <code>_ga</code> and
+        <code>_ga_&lt;measurement ID&gt;</code>.
+    </li>
+    <li>
+        Google Analytics waits for consent to statistics. The page loads
+        gtag.js and sends the fod event only once
+        <code>wp_has_consent('statistics')</code> is true, and starts Google
+        Analytics on the same page, without a reload, when the visitor
+        allows statistics. With no consent banner plugin the API gives
+        consent, and without the API Google Analytics starts once the page
+        has been read.
+    </li>
+</ul>
+
 <h3>Use in templates and advanced features</h3>
 
 <p>

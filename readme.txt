@@ -49,6 +49,10 @@ The alternative button stores `non-marketing`, not `standard`.
 
 The plugin ships a no-op default, so the popup works out of the box without any custom JavaScript.
 
+## WP Consent API
+
+The plugin works with the [WP Consent API](https://wordpress.org/plugins/wp-consent-api/). Where the API is installed, the plugin registers each cookie its settings set. `51D_SessionId` (Human Confidence and the 51Did), the 51Degrees page script's `51D_GetHighEntropyValues`, `51D_HasWebDriver`, `51D_IsVisible` and `51D_ThirdPartyCookiesEnabled` (device detection) and PMP's `__mtm_pref` and `__51d_pmp_share` are functional. Google Analytics' `_ga` and `_ga_<measurement ID>` are statistics. Google Analytics waits for consent to statistics. The page loads gtag.js and sends the fod event only once `wp_has_consent('statistics')` is true, and starts Google Analytics on the same page, without a reload, when the visitor allows statistics. With no consent banner plugin the API gives consent, and without the API Google Analytics starts once the page has been read.
+
 ## Advanced Features and Developer Info
 
 For advanced feature usage, including in-page value replacement and shortcodes, conditional display based on property values, and access to 51Degrees property data from PHP and JavaScript, see the project [GitHub](https://github.com/51Degrees/51degrees-wordpress/) repository.

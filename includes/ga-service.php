@@ -421,6 +421,9 @@ class Fiftyonedegrees_Google_Analytics {
      * @return      void
      */
     public function setup_wp_actions() {
+        add_action(
+            'plugins_loaded',
+            array('Fiftyonedegrees_Tracking_Gtag', 'refresh_saved_fragment'));
         // (Legacy OOB Access Code admin_init hook removed during the
         // OAuth refactor — the UI input that produced its POST is gone
         // and the handler method was unreachable code.)

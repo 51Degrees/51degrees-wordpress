@@ -110,6 +110,25 @@ class DocumentationTests extends TestCase
     }
 
     /**
+     * Each document says the plugin works with the WP Consent API, names
+     * the cookies it registers in each category, and says Google Analytics
+     * waits for consent to statistics.
+     */
+    public function testConsentApiIsDescribed()
+    {
+        foreach (['README.md', 'readme.txt', 'help.php'] as $file) {
+            $text = self::read($file);
+            self::assertStringContainsString('WP Consent API', $text, $file);
+            self::assertStringContainsString("wp_has_consent('statistics')", $text, $file);
+            foreach (['51D_SessionId', '51D_GetHighEntropyValues', '51D_HasWebDriver',
+                '51D_IsVisible', '51D_ThirdPartyCookiesEnabled', '__mtm_pref',
+                '__51d_pmp_share', '_ga'] as $cookie) {
+                self::assertStringContainsString($cookie, $text, "$file names $cookie");
+            }
+        }
+    }
+
+    /**
      * Manual installation points at this plugin's WordPress.org page and
      * the folder its zip unpacks to.
      */
