@@ -19,6 +19,8 @@
 use fiftyone\pipeline\cloudrequestengine\CloudEngine;
 use fiftyone\pipeline\cloudrequestengine\CloudRequestEngine;
 use fiftyone\pipeline\cloudrequestengine\CloudRequestException;
+use fiftyone\pipeline\cloudrequestengine\DerivedCloudEngine;
+use fiftyone\pipeline\cloudrequestengine\HumanConfidenceTransactions;
 use fiftyone\pipeline\core\PipelineBuilder;
 use fiftyone\pipeline\core\Utils;
 
@@ -38,12 +40,19 @@ class Pipeline
     public static $data;
 
     /**
+     * Whether Pipeline::$data was taken from the session rather than
+     * processed for this request.
+     */
+    public static $fromSession = false;
+
+    /**
      * Resets the processed data to null. This is primarily used in tests
      * to simulate a fresh web request.
      */
     public static function reset()
     {
         Pipeline::$data = null;
+        Pipeline::$fromSession = false;
     }
 
     /**
@@ -89,9 +98,10 @@ class Pipeline
      * can be serialized to the database.
      *
      * @param string $resourceKey Resource Key
+     * @param string $licenseKey License Key, or empty for none
      * @return array an array containing pipeline and engines
      */
-    public static function make_pipeline($resourceKey)
+    public static function make_pipeline($resourceKey, $licenseKey = '')
     {
         // Prepare PipelineBuilder and add the JavaScript settings for the
         // JavaScriptBuilder, in this case an endpoint to call back to
@@ -111,12 +121,24 @@ class Pipeline
 
         $error = null;
 
+        // The engine redeems from this folder, and is kept with the pipeline,
+        // so the folder is kept beside it for the pages to use.
+        $folder = Pipeline::human_confidence_folder();
+
         try {
-            $cloud = new CloudRequestEngine([
+            $settings = [
                 'resourceKey'        => $resourceKey,
                 'httpClient'         => new FiftyOneDegreesWpHttpClient(),
                 'cloudRequestOrigin' => FiftyOneDegreesWpHttpClient::defaultOrigin(),
-            ]);
+                'humanConfidenceTransactions' =>
+                    new HumanConfidenceTransactions($folder),
+            ];
+            // The License Key lets the engine redeem a sealed Human
+            // Confidence result. The engine sends it with every call.
+            if (is_string($licenseKey) && trim($licenseKey) !== '') {
+                $settings['licenseKey'] = $licenseKey;
+            }
+            $cloud = new CloudRequestEngine($settings);
             // Entitlement map advertised by the cloud for this Resource Key:
             // [engine => [propertyName => meta]]. Cached separately because
             // optional engines (e.g. fodid) may be filtered out of the runtime
@@ -151,7 +173,12 @@ class Pipeline
             fn($e) => !in_array($e, $excluded, true)
         ));
         foreach ($engines as $engine) {
-            $cloudEngine = new CloudEngine();
+            // The derived engine gives HumanConfidence and
+            // HumanConfidenceSource, and reads a sealed Human Confidence
+            // result as the specification says.
+            $cloudEngine = $engine === 'derived'
+                ? new DerivedCloudEngine()
+                : new CloudEngine();
             $cloudEngine->dataKey = $engine;
             $builder->add($cloudEngine);
         }
@@ -163,6 +190,7 @@ class Pipeline
             'pipeline' => $pipeline,
             'available_engines' => $engines,
             'engine_properties' => $engineProperties,
+            'human_confidence_folder' => $folder,
             'error' => $error
         ];
     }
@@ -183,20 +211,24 @@ class Pipeline
      * Process function sets the evidence from web request in flowData and
      * runs the process function on each attached FlowElement.
      *
+     * @param bool $ignoreSession process the request even where the session
+     *   holds data from an earlier one
      * @return void
      */
-    public static function process()
+    public static function process($ignoreSession = false)
     {
         // Only process if the data has not already been populated.
         if (Pipeline::$data === null) {
             // Fetch the data from the session if it's enabled and is already
             // there.
             if (
+                !$ignoreSession &&
                 session_status() === PHP_SESSION_ACTIVE &&
                 isset($_SESSION['fiftyonedegrees_data']) &&
                 Pipeline::session_is_invalidated() === false
             ) {
                 Pipeline::$data = $_SESSION['fiftyonedegrees_data'];
+                Pipeline::$fromSession = true;
 
                 return;
             }
@@ -452,6 +484,131 @@ class Pipeline
     }
 
     /**
+     * Whether the site gives Human Confidence. That needs the pipeline to
+     * be enabled and built, a License Key, and a Resource Key that includes
+     * HumanConfidence.
+     *
+     * @return bool
+     */
+    public static function human_confidence_enabled()
+    {
+        if (get_option(Options::PIPELINE_ENABLE, 'on') === 'off' ||
+            trim((string) get_option(Options::LICENSE_KEY, '')) === '' ||
+            empty(get_option(Options::RESOURCE_KEY))) {
+            return false;
+        }
+        $cached = get_option(Options::PIPELINE);
+        if (!is_array($cached) || !empty($cached['error']) ||
+            empty($cached['pipeline'])) {
+            return false;
+        }
+        $derived = $cached['engine_properties']['derived'] ?? [];
+        foreach ((array) $derived as $key => $property) {
+            $name = is_array($property) ? ($property['name'] ?? $key) : $key;
+            if (strcasecmp((string) $name, 'HumanConfidence') === 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The folder the Human Confidence transactions are kept in, for both
+     * the page and the engine that redeems. It is in the system's temporary
+     * folder, with a short hash of the site's folder in its name, so two
+     * sites on one host never share it. The filter
+     * fiftyonedegrees_human_confidence_folder can give another, such as a
+     * folder that the servers of a site on more than one machine share.
+     * The pipeline keeps the folder it was built with, so a new folder is
+     * used once the pipeline is built again.
+     *
+     * @return string the folder
+     */
+    public static function human_confidence_folder()
+    {
+        $site = defined('ABSPATH') ? ABSPATH : dirname(__DIR__);
+        $folder = sys_get_temp_dir() . DIRECTORY_SEPARATOR .
+            HumanConfidenceTransactions::DEFAULT_FOLDER_NAME . '-' .
+            substr(hash('sha256', $site), 0, 12);
+        return (string) apply_filters(
+            'fiftyonedegrees_human_confidence_folder',
+            $folder);
+    }
+
+    /**
+     * A new page for Human Confidence, being its page id and the address
+     * of the 51Degrees client script, which carries the page's transaction.
+     * The transaction is kept on this server until the page sends its
+     * sealed result.
+     *
+     * @return null|array ['page' => page id, 'script' => address], or null
+     *   where Human Confidence is off or no page could be made
+     */
+    public static function new_human_confidence_page()
+    {
+        if (!Pipeline::human_confidence_enabled()) {
+            return null;
+        }
+        // The page's transaction goes in the folder the cached engine
+        // redeems from. A pipeline built without one recorded uses the
+        // package's default folder, as its engine does.
+        $cached = get_option(Options::PIPELINE);
+        $folder = $cached['human_confidence_folder'] ?? null;
+        try {
+            $page = (new HumanConfidenceTransactions(
+                is_string($folder) && $folder !== '' ? $folder : null))->newPage();
+            return [
+                'page' => $page->pageId(),
+                'script' => $page->scriptUrl(
+                    FiftyOneDegreesCloudMetadata::get_cloud_api_url(),
+                    (string) get_option(Options::RESOURCE_KEY)),
+            ];
+        } catch (\Throwable $e) {
+            Pipeline::record_runtime_error(
+                'A page for Human Confidence could not be made.',
+                $e
+            );
+            return null;
+        }
+    }
+
+    /**
+     * REST callback that gives the page a new page id and client script
+     * address. It is never cached, as each page needs its own.
+     *
+     * @return WP_REST_Response
+     */
+    public static function human_confidence_page_response()
+    {
+        $page = Pipeline::new_human_confidence_page();
+        $response = $page === null
+            ? new WP_REST_Response(null, 204)
+            : new WP_REST_Response($page, 200);
+        $response->header('Cache-Control', 'no-store');
+        return $response;
+    }
+
+    /**
+     * REST callback for the sealed result the page sends. The request is
+     * processed with the pipeline, which redeems the sealed result, and the
+     * result is kept in the session where one is active, as for any other
+     * request. Data the session gave this request is replaced, as it holds
+     * nothing redeemed for this page.
+     *
+     * @return WP_REST_Response
+     */
+    public static function human_confidence_response()
+    {
+        if (Pipeline::human_confidence_enabled() && Pipeline::$fromSession) {
+            Pipeline::reset();
+            Pipeline::process(true);
+        }
+        $response = new WP_REST_Response(Pipeline::getJSON(), 200);
+        $response->header('Cache-Control', 'no-store');
+        return $response;
+    }
+
+    /**
      * Gets the REST API endpoint path for the 51Degrees JSON callback.
      * Uses WordPress rest_url() to support all permalink structures
      * (pretty permalinks, plain permalinks, subdirectory installs).
@@ -459,9 +616,9 @@ class Pipeline
      * @return string the endpoint path (e.g. "/wp-json/fiftyonedegrees/v4/json"
      *                or "/?rest_route=/fiftyonedegrees/v4/json")
      */
-    public static function getRestEndpoint()
+    public static function getRestEndpoint($route = 'json')
     {
-        $restUrl = rest_url('fiftyonedegrees/v4/json');
+        $restUrl = rest_url('fiftyonedegrees/v4/' . $route);
         $parsed = parse_url($restUrl);
         $endpoint = $parsed['path'] ?? '/';
         if (isset($parsed['query'])) {

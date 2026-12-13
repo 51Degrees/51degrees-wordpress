@@ -140,6 +140,46 @@
     the console for several minutes — the API call succeeds immediately).
 </p>
 
+<h3>Human Confidence</h3>
+
+<p>
+    HumanConfidence is the confidence that the request came from a device
+    being used by a human who is viewing the page. It is one of
+    <code>High</code>, <code>Medium</code> or <code>Low</code>.
+    HumanConfidenceSource is <code>Passive</code>, where HumanConfidence
+    comes from the request alone, or <code>Active</code>, where the browser
+    ran the 51Degrees browser tests.
+</p>
+<ul style="list-style: disc; padding-left: 1.5em;">
+    <li>
+        Use a Resource Key that includes HumanConfidence, and
+        HumanConfidenceSource for the <code><b>Properties</b></code> tab to
+        list it.
+    </li>
+    <li>
+        Get a License Key valid for Human Confidence from
+        <a href="https://51degrees.com/configure/?utm_source=code&utm_medium=comment&utm_campaign=51degrees-wordpress&utm_content=help.php&utm_term=human-confidence" target="_blank">the
+        Configurator</a> and enter it on the <code><b>Setup</b></code> tab.
+        The plugin sends it only to the 51Degrees cloud, and never puts it
+        in a page.
+    </li>
+    <li>
+        The values reach value replacement, conditional blocks, the
+        JavaScript results and Google Analytics from the next page view on,
+        when a PHP session is active on the site. Without one only the
+        response to the request that redeems them has them.
+    </li>
+    <li>
+        Where the site sets a Content Security Policy, allow
+        <code>https://cloud.51degrees.com</code> and
+        <code>'unsafe-eval'</code> in <code>script-src</code>,
+        <code>https://cloud.51degrees.com</code> in
+        <code>connect-src</code>, and <code>blob:</code> in
+        <code>worker-src</code>. Otherwise HumanConfidenceSource stays
+        <code>Passive</code>.
+    </li>
+</ul>
+
 <h3>Use in templates and advanced features</h3>
 
 <p>

@@ -31,6 +31,12 @@ Detect and redirect visitors who make too many requests in a short time window. 
 
 Use 51Degrees device detection to intelligently manage your robots.txt file and control crawler access. The plugin automatically detects crawlers and bad bots, then enforces access policies based on crawler type. Protect your site from unwanted scraping and DDoS attempts while allowing legitimate search engines and analytics crawlers to function normally.
 
+## Human Confidence
+
+HumanConfidence is the confidence that the request came from a device being used by a human who is viewing the page. With a Resource Key that includes HumanConfidence and a License Key valid for Human Confidence, from the [Configurator](https://51degrees.com/configure/?utm_source=github&utm_medium=readme&utm_campaign=51degrees-wordpress&utm_content=readme.txt&utm_term=human-confidence), each visitor gets HumanConfidence (`High`, `Medium` or `Low`) and HumanConfidenceSource (`Passive`, where HumanConfidence comes from the request alone, or `Active`, where the browser ran the 51Degrees browser tests). Enter the License Key on the Setup tab. The plugin sends it only to the 51Degrees cloud, and never puts it in a page. When a PHP session is active, the values reach value replacement, conditional blocks, the JavaScript results and Google Analytics from the next page view on. Without one only the response to the request that redeems them has them.
+
+Where your site sets a Content Security Policy, it must allow `https://cloud.51degrees.com` and `'unsafe-eval'` in `script-src`, `https://cloud.51degrees.com` in `connect-src`, and `blob:` in `worker-src`. Otherwise HumanConfidenceSource stays `Passive`.
+
 ## Preference Management Platform (PMP)
 
 Add a 51Degrees consent popup to your site. Visitors choose Standard, Personalized, or a publisher-defined alternative (e.g. "Remove ads"). PMP keeps the choice in a cookie on your site named `__mtm_pref`, and records in a second cookie, `__51d_pmp_share`, whether the visitor shared the choice across sites. The plugin's own PHP sets no cookies and keeps no preference on the server, but turning PMP on adds a script that sets those two cookies. Configure the brand, the alternative button, and the terms/privacy URL from the `PMP` tab.

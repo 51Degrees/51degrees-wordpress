@@ -106,4 +106,21 @@ class DocumentationTests extends TestCase
             'upload the `51degrees-optimize-by-device-location` folder',
             $readme);
     }
+
+    /**
+     * Each place that documents Human Confidence for a site owner lists
+     * the Content Security Policy directives the browser tests need.
+     */
+    public function testHumanConfidencePolicyDirectivesAreListed()
+    {
+        foreach (['README.md', 'readme.txt', 'help.php'] as $file) {
+            $text = self::read($file);
+            foreach (['script-src', "'unsafe-eval'", 'connect-src',
+                'worker-src', 'blob:'] as $directive) {
+                $this->assertStringContainsString($directive, $text,
+                    "$file must list $directive for Human Confidence");
+            }
+            $this->assertStringContainsString('License Key', $text);
+        }
+    }
 }

@@ -181,11 +181,40 @@ class FiftyoneService {
             return;
         }
 
+        // The request for a Human Confidence page needs no processing.
+        if (self::is_rest_request('humanconfidence/page')) {
+            return;
+        }
+
         // Error logging happens inside process().
         Pipeline::process();
 
     }
       
+    /**
+     * Whether the request is for the plugin's REST route given, with pretty
+     * or plain permalinks. WordPress works out the route only after init.
+     *
+     * @param string $route the route under fiftyonedegrees/v4
+     * @return bool
+     */
+    private static function is_rest_request($route) {
+        $wanted = '/fiftyonedegrees/v4/' . $route;
+        if (isset($_GET['rest_route']) && is_string($_GET['rest_route'])) {
+            return rtrim($_GET['rest_route'], '/') === $wanted;
+        }
+        $prefix = function_exists('rest_get_url_prefix')
+            ? rest_get_url_prefix()
+            : 'wp-json';
+        $wanted = '/' . trim($prefix, '/') . $wanted;
+        $path = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+        if (!is_string($path)) {
+            return false;
+        }
+        $path = rtrim($path, '/');
+        return substr($path, -strlen($wanted)) === $wanted;
+    }
+
     /**
      * Register the settings used by the plugin.
      * 
@@ -197,6 +226,8 @@ class FiftyoneService {
         // This is the Resource Key set by the user to be used to access
         // cloud services.
         add_option(Options::RESOURCE_KEY);
+        // The License Key, which redeems Human Confidence.
+        add_option(Options::LICENSE_KEY, '');
 
         // Robots.txt settings
         add_option(Options::ROBOTS_ENABLE, 'off');
@@ -214,6 +245,14 @@ class FiftyoneService {
             Options::GROUP_KEY,
             Options::RESOURCE_KEY,
             ['sanitize_callback' => array($this, 'fiftyonedegrees_sanitize_resource_key')]);
+        register_setting(
+            Options::GROUP_KEY,
+            Options::LICENSE_KEY,
+            [
+                'type' => 'string',
+                'sanitize_callback' => array($this, 'fiftyonedegrees_sanitize_license_key'),
+                'default' => '',
+            ]);
 
         // Suspicious activity detection settings.
         add_option(Options::SUSPICIOUS_ENABLE, 'off');
@@ -425,6 +464,20 @@ class FiftyoneService {
             'callback' => array('Pipeline','getJSON'),
             'permission_callback' => '__return_true'
         ));
+        // A new page id and client script address for Human Confidence.
+        register_rest_route('fiftyonedegrees/v4', 'humanconfidence/page', array(
+            'methods' => 'POST',
+            'args' => array(),
+            'callback' => array('Pipeline', 'human_confidence_page_response'),
+            'permission_callback' => '__return_true'
+        ));
+        // The sealed Human Confidence result the page sends back.
+        register_rest_route('fiftyonedegrees/v4', 'humanconfidence', array(
+            'methods' => 'POST',
+            'args' => array(),
+            'callback' => array('Pipeline', 'human_confidence_response'),
+            'permission_callback' => '__return_true'
+        ));
     }
 
     /**
@@ -492,6 +545,20 @@ class FiftyoneService {
      * @return void
      */
     function fiftyonedegrees_update_option($option, $old_value, $new_value) {
+
+        // A new License Key changes what the pipeline sends, so the pipeline
+        // is built again with it. The option still holds the old value here.
+        if ($option === Options::LICENSE_KEY && $old_value !== $new_value) {
+            if (session_status() === PHP_SESSION_ACTIVE &&
+                isset($_SESSION["fiftyonedegrees_data"])) {
+                unset($_SESSION["fiftyonedegrees_data"]);
+            }
+            update_option(Options::SESSION_INVALIDATED, time());
+            $resource_key = get_option(Options::RESOURCE_KEY);
+            if (!empty($resource_key)) {
+                self::build_and_save_pipeline($resource_key, $new_value);
+            }
+        }
 
         if ($option === Options::RESOURCE_KEY) {
 
@@ -566,6 +633,26 @@ class FiftyoneService {
         if ($option === Options::RESOURCE_KEY && $value) {
             self::build_and_save_pipeline($value);
         }
+        if ($option === Options::LICENSE_KEY && $value) {
+            $resource_key = get_option(Options::RESOURCE_KEY);
+            if (!empty($resource_key)) {
+                self::build_and_save_pipeline($resource_key, $value);
+            }
+        }
+    }
+
+    /**
+     * register_setting sanitize_callback for the License Key. A key is one
+     * line of text, so tags, line breaks and surrounding spaces are removed.
+     *
+     * @param mixed $value the submitted License Key
+     * @return string the value to keep
+     */
+    static function fiftyonedegrees_sanitize_license_key($value) {
+        if (!is_string($value)) {
+            return '';
+        }
+        return trim(sanitize_text_field($value));
     }
 
     /**
@@ -589,7 +676,7 @@ class FiftyoneService {
     }
 
     // On error: leave PIPELINE alone, record error string for setup.php.
-    private static function build_and_save_pipeline($resource_key) {
+    private static function build_and_save_pipeline($resource_key, $license_key = null) {
         // Empty key: nothing to validate. Drop all cached state so the setup
         // tab renders clean (no stale red box from a previous failed save).
         if (empty($resource_key)) {
@@ -598,7 +685,10 @@ class FiftyoneService {
             return;
         }
 
-        $pipeline = Pipeline::make_pipeline($resource_key);
+        if ($license_key === null) {
+            $license_key = get_option(Options::LICENSE_KEY, '');
+        }
+        $pipeline = Pipeline::make_pipeline($resource_key, (string) $license_key);
 
         if ($pipeline && !isset($pipeline['error'])) {
             update_option(Options::PIPELINE, $pipeline);
@@ -779,6 +869,22 @@ class FiftyoneService {
             "fiftyonedegrees",
             Pipeline::getJavaScript(),
             "before");
+
+        if (Pipeline::human_confidence_enabled()) {
+            wp_enqueue_script(
+                'fiftyonedegrees-human-confidence',
+                plugin_dir_url(__FILE__) . '../assets/js/human-confidence.js',
+                array('fiftyonedegrees'),
+                false,
+                true);
+            wp_add_inline_script(
+                'fiftyonedegrees-human-confidence',
+                'window.fiftyonedegreesHumanConfidence = ' . wp_json_encode(array(
+                    'page' => Pipeline::getRestEndpoint('humanconfidence/page'),
+                    'redeem' => Pipeline::getRestEndpoint('humanconfidence'),
+                )) . ';',
+                'before');
+        }
 
         if (get_option(Options::PMP_ENABLE, 'off') !== 'on') {
             return;
@@ -1337,6 +1443,7 @@ class FiftyoneService {
 
     public function delete_pipeline_options() {
         delete_option(Options::RESOURCE_KEY);
+        delete_option(Options::LICENSE_KEY);
         delete_option(Options::PIPELINE);
         delete_option(Options::PIPELINE_ENABLE);
         delete_option(Options::SESSION_INVALIDATED);

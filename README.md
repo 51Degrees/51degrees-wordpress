@@ -85,6 +85,79 @@ tracks per-IP request counts and redirects offenders once the threshold is
 crossed. Useful as a low-friction first line of defense against scraping and
 brute-force traffic.
 
+## Human Confidence
+
+HumanConfidence is the confidence that the request came from a device being
+used by a human who is viewing the page. It is one of `High`, `Medium` or
+`Low`. HumanConfidenceSource is `Passive` or `Active`.
+
+| HumanConfidenceSource | Meaning |
+|-----------------------|---------|
+| `Passive` | HumanConfidence comes from the request alone. |
+| `Active` | The browser ran the 51Degrees browser tests. |
+
+To get them
+
+1. Use a Resource Key that includes HumanConfidence. Include
+   HumanConfidenceSource as well for the Properties tab to list it.
+2. Get a License Key valid for Human Confidence from the
+   [Configurator](https://51degrees.com/configure/?utm_source=github&utm_medium=readme&utm_campaign=51degrees-wordpress&utm_content=readme.md&utm_term=human-confidence)
+   and enter it on the `Setup` tab beside the Resource Key. The plugin
+   sends the License Key only to the 51Degrees cloud, and never puts it in
+   a page.
+
+Each page then asks the site for a page id, loads the 51Degrees client
+script from the cloud, and sends the sealed result it gets back to the
+site once, which redeems it. A sealed result that can't be redeemed gives
+`Medium`, with no HumanConfidenceSource. Without a License Key, or with a
+Resource Key that does not include HumanConfidence, nothing changes.
+
+The redeemed values reach the plugin's features like any other property,
+in the request that redeems them. When a PHP session is active on your
+site, the plugin keeps them in the session as it does other results. Value
+replacement, conditional blocks, the `fod` JavaScript results and Google
+Analytics custom dimensions then have them from the next page view on.
+Without a session only the response to the request that redeems them has
+them.
+
+A page cache can serve the same page to many visitors, as each page asks
+for its page id with a request that is never cached.
+
+The site keeps each page id in a folder of its own in the system's
+temporary folder, named `51degrees-human-confidence-` and a short hash of
+the site's folder, so two sites on one host never share it. That folder
+must belong to the user WordPress runs as, with mode `0700`. If it can't
+be used, no page gets Human Confidence and the reason is written to the
+PHP error log.
+
+On a site that runs on more than one server, the request with the sealed
+result must reach the server that gave the page id, or the result is
+`Medium`. Or give the servers a folder they share with the filter
+`fiftyonedegrees_human_confidence_folder`.
+
+```php
+add_filter('fiftyonedegrees_human_confidence_folder', function ($folder) {
+    return '/shared/51degrees-human-confidence';
+});
+```
+
+The plugin keeps the folder with the settings it builds when the `Setup`
+tab is saved, so save the `Setup` tab again after you change the filter.
+
+### Content Security Policy
+
+Where your site sets a Content Security Policy, it must allow these for
+the browser tests to run. Otherwise HumanConfidenceSource stays `Passive`.
+
+| Directive | Must allow |
+|-----------|------------|
+| `script-src` | `https://cloud.51degrees.com` and `'unsafe-eval'` |
+| `connect-src` | `https://cloud.51degrees.com` |
+| `worker-src` | `blob:` |
+
+Where you set `_51DEGREES_CLOUD_ENDPOINT`, use that cloud host in place
+of `https://cloud.51degrees.com`.
+
 ## PMP (Preference Management Platform)
 
 The `PMP` tab adds the 51Degrees consent popup to public pages. Visitors
@@ -274,6 +347,22 @@ These are accessed through the global 'fod' object
 <script type="text/javascript" >
 	window.onload = function() {
 	  fod.complete(function(data){
+	  // console.log(data.device.screenpixelswidth);
+	  });
+	}
+</script>
+```
+
+With a Resource Key that includes HumanConfidence, the browser runs the
+51Degrees browser tests, so `fod.complete` handlers run later, by the time
+the tests take and one more request. To read the first response's
+properties sooner, register a change handler, a function of one argument
+that `fod` calls with the data of each response.
+
+```
+<script type="text/javascript" >
+	window.onload = function() {
+	  fod.onChange(function(data){
 	  // console.log(data.device.screenpixelswidth);
 	  });
 	}
