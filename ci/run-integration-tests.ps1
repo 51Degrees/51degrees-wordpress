@@ -157,6 +157,35 @@ try {
             Pop-Location
         }
 
+        Write-Host "=== Running the WP Consent API browser tests"
+        # Google Analytics with a test measurement ID, written into its
+        # settings as the Google Analytics tab writes them once a property is
+        # chosen. The first stage runs without the WP Consent API. The second
+        # installs version 2.1.0 of it from WordPress.org and adds an
+        # mu-plugin that sets its consent type to opt-in.
+        php $wp option update fiftyonedegrees_ga_measurement_id G-CONSENTTEST
+        php $wp eval '$gtag = new Fiftyonedegrees_Tracking_Gtag(); update_option(Options::GA_JS, $gtag->output_ga_tracking_code()); update_option(Options::ENABLE_GA, "enabled");'
+        Push-Location "$PSScriptRoot/integration-tests"
+        try {
+            $env:_51DEGREES_CONSENT_API_STAGE = 'without-api'
+            & { $PSNativeCommandUseErrorActionPreference = $false; python -m pytest test_consent_api.py }
+            if ($LASTEXITCODE -ne 0) { ++$failed }
+        } finally {
+            Pop-Location
+        }
+        php $wp plugin install wp-consent-api --version=2.1.0 --activate
+        New-Item -ItemType Directory -Force -Path wp-content/mu-plugins | Out-Null
+        Copy-Item "$PSScriptRoot/integration-tests/mu-plugins/fiftyonedegrees-consent-optin.php" wp-content/mu-plugins/
+        Push-Location "$PSScriptRoot/integration-tests"
+        try {
+            $env:_51DEGREES_CONSENT_API_STAGE = 'with-api'
+            & { $PSNativeCommandUseErrorActionPreference = $false; python -m pytest test_consent_api.py }
+            if ($LASTEXITCODE -ne 0) { ++$failed }
+        } finally {
+            Pop-Location
+            Remove-Item Env:_51DEGREES_CONSENT_API_STAGE -ErrorAction SilentlyContinue
+        }
+
     } finally {
         if ($server -and -not $server.HasExited) {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
