@@ -819,6 +819,37 @@ class Pipeline
     }
 
     /**
+     * The properties the Resource Key gives each engine, from the pipeline
+     * stored when the key was saved. It reads no request's result and calls
+     * no cloud service. A pipeline stored before the cloud's property map
+     * was kept with it lists each engine's properties from the stored
+     * engines instead.
+     *
+     * @return array [engine => [propertyName => meta]], or an empty array
+     *               when no pipeline is stored or it failed to build
+     */
+    public static function stored_engine_properties()
+    {
+        $cachedPipeline = get_option(Options::PIPELINE);
+        if (!is_array($cachedPipeline) || isset($cachedPipeline['error'])) {
+            return [];
+        }
+        if (!empty($cachedPipeline['engine_properties'])) {
+            return $cachedPipeline['engine_properties'];
+        }
+        $properties = [];
+        try {
+            foreach ($cachedPipeline['available_engines'] ?? [] as $engine) {
+                $properties[$engine] = $cachedPipeline['pipeline']
+                    ->getElement($engine)->getProperties();
+            }
+        } catch (\Throwable $e) {
+            return [];
+        }
+        return $properties;
+    }
+
+    /**
      * Gets the REST API endpoint path for the 51Degrees JSON callback.
      * Uses WordPress rest_url() to support all permalink structures
      * (pretty permalinks, plain permalinks, subdirectory installs).

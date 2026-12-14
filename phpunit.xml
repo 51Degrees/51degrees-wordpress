@@ -43,6 +43,7 @@
       <file>tests/HumanConfidenceTests.php</file>
       <file>tests/SessionCookieTests.php</file>
       <file>tests/ConsentApiTests.php</file>
+      <file>tests/StoredPropertiesTests.php</file>
     </testsuite>
     <testsuite name="Integration">
       <file>tests/PipelineTests.php</file>
