@@ -15,9 +15,10 @@ import re
 
 import pytest
 import requests
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.support.ui import WebDriverWait
 
-from conftest import ADMIN_PASS, ADMIN_USER, WORDPRESS_URL
+from conftest import ADMIN_PASS, ADMIN_USER, WORDPRESS_URL, record_browser_state
 
 PMP_CLOUD_URL = os.environ.get('PMP_CLOUD_URL', 'https://localhost:5001')
 PMP_REQUIRED_FIELDS = {
@@ -350,10 +351,16 @@ def _browser_login(browser):
     browser.find_element('id', 'user_login').send_keys(ADMIN_USER)
     browser.find_element('id', 'user_pass').send_keys(ADMIN_PASS)
     browser.find_element('id', 'wp-submit').click()
-    WebDriverWait(browser, 30).until(
-        lambda d: '/wp-admin' in d.current_url
-        and '/wp-login.php' not in d.current_url
-    )
+    try:
+        WebDriverWait(browser, 30).until(
+            lambda d: '/wp-admin' in d.current_url
+            and '/wp-login.php' not in d.current_url
+        )
+    except TimeoutException:
+        # Record where the browser stopped, so a failure in CI says why.
+        raise TimeoutException(
+            'Sign-in did not reach /wp-admin within 30 s: '
+            + record_browser_state(browser, 'browser-login')) from None
 
 
 class TestCurrentPreferencePanel:
