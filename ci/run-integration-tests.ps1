@@ -111,6 +111,9 @@ try {
         # the loaded php.ini directly. Last directive wins on PHP ini parse.
         $phpIni = (php -r "echo php_ini_loaded_file();").Trim()
         Add-Content -Path $phpIni -Value "`nmax_execution_time=600"
+        # The built-in server logs no line for a script that ends with exit,
+        # as wp-login.php does, so a prepended file logs each request.
+        Add-Content -Path $phpIni -Value "`nauto_prepend_file=$PSScriptRoot/integration-tests/request-log.php"
         # Start-Process with -RedirectStandard* writes straight to disk,
         # unlike PowerShell jobs, which drop native-process stderr.
         $server = Start-Process -FilePath "php" `
@@ -196,6 +199,28 @@ try {
         Write-Host "=== PHP built-in server stdout ==="
         if (Test-Path $serverStdout) { Get-Content $serverStdout | ForEach-Object { Write-Host $_ } }
         Write-Host "=== end PHP built-in server output ==="
+
+        # The artifacts folder is uploaded to a public repository, where
+        # secrets are not masked. The tests replace each key in what they
+        # record. If a key, or its URL encoded form, is still in any file, the
+        # folder is removed and the step fails. The check never prints a key.
+        $artifacts = "$PSScriptRoot/../artifacts"
+        if (Test-Path $artifacts) {
+            $keys = Get-ChildItem Env: |
+                Where-Object { $_.Name -like '_51DEGREES_*KEY*' -and $_.Value } |
+                ForEach-Object { $_.Value; [uri]::EscapeDataString($_.Value) }
+            $withKey = Get-ChildItem $artifacts -Recurse -File | Where-Object {
+                $content = [IO.File]::ReadAllText($_.FullName, [Text.Encoding]::Latin1)
+                $keys | Where-Object { $content.Contains($_) } | Select-Object -First 1
+            }
+            if ($withKey) {
+                Remove-Item $artifacts -Recurse -Force
+                Write-Host "::error::A 51Degrees key was found in $(@($withKey).Count) file(s) in the artifacts folder, so the folder was removed."
+                ++$failed
+            } else {
+                Write-Host "No 51Degrees key in the $(@(Get-ChildItem $artifacts -Recurse -File).Count) file(s) in the artifacts folder."
+            }
+        }
     }
 } finally {
     Pop-Location
