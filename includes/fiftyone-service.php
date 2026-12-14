@@ -1,11 +1,11 @@
 <?php
 /**
  *  Plugin Name: 51Degrees
- *  Plugin URI:  https://51degrees.com/?utm_source=packagist&utm_medium=package&utm_campaign=pipeline-wordpress&utm_content=includes-fiftyone-service.php&utm_term=plugin-uri
+ *  Plugin URI:  https://51degrees.com/?utm_source=packagist&utm_medium=package&utm_campaign=51degrees-wordpress&utm_content=includes-fiftyone-service.php&utm_term=plugin-uri
  *  Description: Device detection and location-aware content for WordPress, with cloud-driven robots.txt management for AI/search crawlers and suspicious-activity protection against abusive traffic.
  *  Version:     1.0.11
  *  Author:      51Degrees
- *  Author URI:  https://51degrees.com/?utm_source=packagist&utm_medium=package&utm_campaign=pipeline-wordpress&utm_content=includes-fiftyone-service.php&utm_term=author-uri
+ *  Author URI:  https://51degrees.com/?utm_source=packagist&utm_medium=package&utm_campaign=51degrees-wordpress&utm_content=includes-fiftyone-service.php&utm_term=author-uri
  *  Text Domain: fiftyonedegrees
  *  License:     EUPL-1.2
  *
@@ -43,6 +43,12 @@ class FiftyoneService {
      * @return      void
      */
     public function setup_wp_actions() {
+
+        // Removes a stored copy of the old built-in TCF Vendor String
+        // before any page is built.
+        add_action(
+            'plugins_loaded',
+            array($this, 'pmp_remove_old_default_tcf_vendor_string'));
 
         // The main init action. This runs the processing.
         add_action(
@@ -175,11 +181,62 @@ class FiftyoneService {
             return;
         }
 
+        // The requests for a Human Confidence page and to keep a 51Did
+        // need no processing.
+        if (self::is_rest_request('humanconfidence/page') ||
+            self::is_rest_request('humanconfidence/did')) {
+            return;
+        }
+
+        // Nothing the plugin does reads a result on an admin page or on a
+        // request for the site icon, so neither calls the cloud. An
+        // admin-ajax request is still processed, as a theme's own code may
+        // read a result there.
+        if ((is_admin() && !wp_doing_ajax()) || self::is_site_icon_request()) {
+            return;
+        }
+
         // Error logging happens inside process().
         Pipeline::process();
 
     }
       
+    /**
+     * Whether the request is for the site icon at the site's root, which
+     * browsers ask for on their own and WordPress answers without a page.
+     *
+     * @return bool
+     */
+    private static function is_site_icon_request() {
+        $path = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+        return is_string($path) &&
+            $path === parse_url(home_url('/favicon.ico'), PHP_URL_PATH);
+    }
+
+    /**
+     * Whether the request is for the plugin's REST route given, with pretty
+     * or plain permalinks. WordPress works out the route only after init.
+     *
+     * @param string $route the route under fiftyonedegrees/v4
+     * @return bool
+     */
+    private static function is_rest_request($route) {
+        $wanted = '/fiftyonedegrees/v4/' . $route;
+        if (isset($_GET['rest_route']) && is_string($_GET['rest_route'])) {
+            return rtrim($_GET['rest_route'], '/') === $wanted;
+        }
+        $prefix = function_exists('rest_get_url_prefix')
+            ? rest_get_url_prefix()
+            : 'wp-json';
+        $wanted = '/' . trim($prefix, '/') . $wanted;
+        $path = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+        if (!is_string($path)) {
+            return false;
+        }
+        $path = rtrim($path, '/');
+        return substr($path, -strlen($wanted)) === $wanted;
+    }
+
     /**
      * Register the settings used by the plugin.
      * 
@@ -191,6 +248,8 @@ class FiftyoneService {
         // This is the Resource Key set by the user to be used to access
         // cloud services.
         add_option(Options::RESOURCE_KEY);
+        // The License Key, which redeems Human Confidence.
+        add_option(Options::LICENSE_KEY, '');
 
         // Robots.txt settings
         add_option(Options::ROBOTS_ENABLE, 'off');
@@ -208,6 +267,14 @@ class FiftyoneService {
             Options::GROUP_KEY,
             Options::RESOURCE_KEY,
             ['sanitize_callback' => array($this, 'fiftyonedegrees_sanitize_resource_key')]);
+        register_setting(
+            Options::GROUP_KEY,
+            Options::LICENSE_KEY,
+            [
+                'type' => 'string',
+                'sanitize_callback' => array($this, 'fiftyonedegrees_sanitize_license_key'),
+                'default' => '',
+            ]);
 
         // Suspicious activity detection settings.
         add_option(Options::SUSPICIOUS_ENABLE, 'off');
@@ -282,7 +349,7 @@ class FiftyoneService {
         ]);
         register_setting(Options::PMP_GROUP_KEY, Options::PMP_TCF_VENDOR_STRING, [
             'type' => 'string',
-            'sanitize_callback' => 'sanitize_text_field',
+            'sanitize_callback' => ['FiftyoneService', 'sanitize_tcf_vendor_string'],
         ]);
         register_setting(Options::PMP_GROUP_KEY, Options::PMP_ALT_LABEL, [
             'type' => 'string',
@@ -374,9 +441,10 @@ class FiftyoneService {
         }
         // Terms / Privacy URL plus the two alternative-button fields
         // are required server-side. PMP widget rejects an empty alt
-        // button outright; Terms URL has no runtime fallback. The
-        // remaining fields (TCF Vendor String, Brand Name) have
-        // sensible runtime defaults so they stay optional.
+        // button outright, and Terms URL has no runtime fallback. TCF
+        // Vendor String and Brand Name stay optional. An empty TCF
+        // Vendor String leaves data-tcf-vendor off the tag, and Brand
+        // Name falls back to '51Degrees'.
         $required = [
             Options::PMP_BRAND_TERMS_URL => 'Terms / Privacy URL',
             Options::PMP_ALT_LABEL       => 'Alternative Button Label',
@@ -416,6 +484,27 @@ class FiftyoneService {
             'methods' => 'POST',
             'args' => array(),
             'callback' => array('Pipeline','getJSON'),
+            'permission_callback' => '__return_true'
+        ));
+        // A new page id and client script address for Human Confidence.
+        register_rest_route('fiftyonedegrees/v4', 'humanconfidence/page', array(
+            'methods' => 'POST',
+            'args' => array(),
+            'callback' => array('Pipeline', 'human_confidence_page_response'),
+            'permission_callback' => '__return_true'
+        ));
+        // The 51Did the page sends, kept in the session cookie.
+        register_rest_route('fiftyonedegrees/v4', 'humanconfidence/did', array(
+            'methods' => 'POST',
+            'args' => array(),
+            'callback' => array('Pipeline', 'did_response'),
+            'permission_callback' => '__return_true'
+        ));
+        // The sealed Human Confidence result the page sends back.
+        register_rest_route('fiftyonedegrees/v4', 'humanconfidence', array(
+            'methods' => 'POST',
+            'args' => array(),
+            'callback' => array('Pipeline', 'human_confidence_response'),
             'permission_callback' => '__return_true'
         ));
     }
@@ -485,6 +574,20 @@ class FiftyoneService {
      * @return void
      */
     function fiftyonedegrees_update_option($option, $old_value, $new_value) {
+
+        // A new License Key changes what the pipeline sends, so the pipeline
+        // is built again with it. The option still holds the old value here.
+        if ($option === Options::LICENSE_KEY && $old_value !== $new_value) {
+            if (session_status() === PHP_SESSION_ACTIVE &&
+                isset($_SESSION["fiftyonedegrees_data"])) {
+                unset($_SESSION["fiftyonedegrees_data"]);
+            }
+            update_option(Options::SESSION_INVALIDATED, time());
+            $resource_key = get_option(Options::RESOURCE_KEY);
+            if (!empty($resource_key)) {
+                self::build_and_save_pipeline($resource_key, $new_value);
+            }
+        }
 
         if ($option === Options::RESOURCE_KEY) {
 
@@ -559,6 +662,26 @@ class FiftyoneService {
         if ($option === Options::RESOURCE_KEY && $value) {
             self::build_and_save_pipeline($value);
         }
+        if ($option === Options::LICENSE_KEY && $value) {
+            $resource_key = get_option(Options::RESOURCE_KEY);
+            if (!empty($resource_key)) {
+                self::build_and_save_pipeline($resource_key, $value);
+            }
+        }
+    }
+
+    /**
+     * register_setting sanitize_callback for the License Key. A key is one
+     * line of text, so tags, line breaks and surrounding spaces are removed.
+     *
+     * @param mixed $value the submitted License Key
+     * @return string the value to keep
+     */
+    static function fiftyonedegrees_sanitize_license_key($value) {
+        if (!is_string($value)) {
+            return '';
+        }
+        return trim(sanitize_text_field($value));
     }
 
     /**
@@ -582,7 +705,7 @@ class FiftyoneService {
     }
 
     // On error: leave PIPELINE alone, record error string for setup.php.
-    private static function build_and_save_pipeline($resource_key) {
+    private static function build_and_save_pipeline($resource_key, $license_key = null) {
         // Empty key: nothing to validate. Drop all cached state so the setup
         // tab renders clean (no stale red box from a previous failed save).
         if (empty($resource_key)) {
@@ -591,7 +714,10 @@ class FiftyoneService {
             return;
         }
 
-        $pipeline = Pipeline::make_pipeline($resource_key);
+        if ($license_key === null) {
+            $license_key = get_option(Options::LICENSE_KEY, '');
+        }
+        $pipeline = Pipeline::make_pipeline($resource_key, (string) $license_key);
 
         if ($pipeline && !isset($pipeline['error'])) {
             update_option(Options::PIPELINE, $pipeline);
@@ -773,6 +899,23 @@ class FiftyoneService {
             Pipeline::getJavaScript(),
             "before");
 
+        if (Pipeline::human_confidence_enabled()) {
+            wp_enqueue_script(
+                'fiftyonedegrees-human-confidence',
+                plugin_dir_url(__FILE__) . '../assets/js/human-confidence.js',
+                array('fiftyonedegrees'),
+                false,
+                true);
+            wp_add_inline_script(
+                'fiftyonedegrees-human-confidence',
+                'window.fiftyonedegreesHumanConfidence = ' . wp_json_encode(array(
+                    'page' => Pipeline::getRestEndpoint('humanconfidence/page'),
+                    'did' => Pipeline::getRestEndpoint('humanconfidence/did'),
+                    'redeem' => Pipeline::getRestEndpoint('humanconfidence'),
+                )) . ';',
+                'before');
+        }
+
         if (get_option(Options::PMP_ENABLE, 'off') !== 'on') {
             return;
         }
@@ -804,8 +947,7 @@ class FiftyoneService {
         // it to bootstrap anything that depends on the visitor's
         // preference -- analytics, Prebid.js initialisation, lazy ad
         // stacks, etc. -- by defining their own window.onPMPCompletion.
-        // The default is a no-op. PMP itself acts as the CMP via TCF
-        // API, so no separate consent manager is needed.
+        // The default is a no-op.
         wp_add_inline_script(
             'fiftyonedegrees-pmp',
             '(function(){window.onPMPCompletion=window.onPMPCompletion||function(preference){};})();',
@@ -830,7 +972,7 @@ class FiftyoneService {
      * the key is now a path segment rather than a query value.
      *
      * The base URL comes from FiftyOneDegreesCloudMetadata, which honours
-     * the FOD_CLOUD_API_URL env var used across the plugin (robots,
+     * the _51DEGREES_CLOUD_ENDPOINT env var used across the plugin (robots,
      * suspicious, cloud metadata) and falls back to
      * https://cloud.51degrees.com when unset.
      *
@@ -932,24 +1074,104 @@ class FiftyoneService {
     }
 
     /**
-     * Default TCF Vendor String -- core segment with consent granted
-     * to every vendor, purpose and special feature from IAB GVL
-     * version 158 (cmpId=51, publisherCountryCode=AA). Regenerate
-     * via the @iabtcf/core script when the GVL bumps a major
-     * version; admins can override per-site via the PMP settings.
+     * SHA-256 digest and length of the TCF Vendor String that versions
+     * 4.5.15 to 4.5.30 put in the PMP tab's box when the option was
+     * empty, so that saving the tab stored it as the site's own value.
+     * Only the digest is kept, so the plugin carries no TCF string.
      */
-    public const PMP_DEFAULT_TCF_VENDOR_STRING =
-        'CQkMqUAQkMqUAAfABAENCfFsAP_wAEPgAAAAMetR_G__bWlr-bb3abtkeYxP9_hr7sQxBgbIkm4FzLvW7JwHx2EZNAzatiIKmRIAu3TBIQNlHJDURUCgKIgFryDMaE2U4TNKJ6BkiFMZI2tQCFxvm4tjeQCY4ur_9kc1mB-t7dr82dzyy6hHn3a5fmS1UJCdIYetDfv8ZBOT-9IEd-x8v4v4_EbpEm8eS1n_pGtp4jc6Yns_dBmxt-Tyff7Pn__7l_e7X_ve_n3zv8oXn7rr____f_-7___2b_-___b-__7Z_zI_4MegAmGh0QRlkQKBAoCEECABQVhABQIAgAASAogIATBgQ5AwAXWESAEAKAAYIAQAAgwABAAAJAAhEAEABAIAQIBAoAAwAIAgIAGBgADABQiAQAAgOgYpgQQCBYAJEZUBpgQgAJBAS2VCCUDAgrhCkWOAQQIiYKAAAEAAoAAEB8LAQklBKxIIAuILoAEAAAAKIEWBFIWYAgqDNFoKwJOAyNMASPMEiSnQRAEwQkZBkQmqCQeKYohQQ5AbFLMAdPEFADLtZIQ_1As3AIAA.IMetX_H__bX9v-f736ft0eY1f9_j77uQxBhfJs-4FzLvW_JwX32E7NF36tqYKmRIEu3bBIQNtHJnUTVihaogVrzHsak2c4TtKJ-BkiHMZe29YCF5vm4tj-QKZ5_r_93d92T_9_dv-3dzy3_1nv3f9_-f1eLide5_tH_v_bROb-_I_9_7-_4v8_t_rk2_eT1v_9evv7__-________9_____________-____f________________________f__________9____4AA';
+    private const PMP_OLD_DEFAULT_TCF_VENDOR_STRING_SHA256 =
+        'ab78304933450246c3c86ab2d1261aa0f10a54cb65921cb61ab86509fa7f822f';
+    private const PMP_OLD_DEFAULT_TCF_VENDOR_STRING_LENGTH = 849;
 
     /**
-     * Returns the configured TCF Vendor String or the built-in
-     * all-vendors-enabled default when none is set.
+     * Returns the configured TCF Vendor String, or an empty string when
+     * none is set. An empty string leaves data-tcf-vendor off the PMP
+     * tag, so PMP is given no TCF string.
      */
     public static function pmp_tcf_vendor_string() {
-        $value = get_option(Options::PMP_TCF_VENDOR_STRING);
-        return empty($value)
-            ? self::PMP_DEFAULT_TCF_VENDOR_STRING
-            : $value;
+        $value = get_option(Options::PMP_TCF_VENDOR_STRING, '');
+        return is_string($value) ? $value : '';
+    }
+
+    /**
+     * The URL-safe base64 alphabet a TC string is written in. A
+     * character's position is the 6 bit value it encodes.
+     */
+    private const TCF_BASE64URL =
+        'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+    /**
+     * Saves the TCF Vendor String only when it is empty, which sends no
+     * string, or a TC string with a Core TC String and a Disclosed
+     * Vendors segment, which the TCF consent string format requires from
+     * version 2.3. Anything else is refused with a settings error saying
+     * what to enter, and the stored value is kept.
+     *
+     * @param  mixed $value the submitted value
+     * @return string the value to store
+     */
+    public static function sanitize_tcf_vendor_string($value) {
+        $value = trim(sanitize_text_field((string) $value));
+        if ($value === '' || self::has_core_and_disclosed_vendors($value)) {
+            return $value;
+        }
+        add_settings_error(
+            Options::PMP_GROUP_KEY,
+            'pmp_tcf_vendor_string_refused',
+            __('The TCF Vendor String was not saved, because it does not hold a Core TC String followed by a Disclosed Vendors segment, joined by a dot, which version 2.3 and later of the TCF consent string format require. Enter the whole TC string your TCF tool gives you, or leave the box empty to send no string.', 'fiftyonedegrees'),
+            'error'
+        );
+        return self::pmp_tcf_vendor_string();
+    }
+
+    /**
+     * Whether the value is TC string segments joined by dots, the first a
+     * Core TC String and a later one a Disclosed Vendors segment. The
+     * first character of a segment holds its first 6 bits. A Core TC
+     * String starts with a 6 bit Version of 2, and every later segment
+     * with a 3 bit SegmentType, which is 1 for Disclosed Vendors. The
+     * rest of each segment is not decoded.
+     *
+     * @param  string $value the trimmed value
+     * @return bool
+     */
+    private static function has_core_and_disclosed_vendors($value) {
+        $segments = explode('.', $value);
+        if (count($segments) < 2) {
+            return false;
+        }
+        foreach ($segments as $segment) {
+            if ($segment === ''
+                || strspn($segment, self::TCF_BASE64URL) !== strlen($segment)) {
+                return false;
+            }
+        }
+        if (strpos(self::TCF_BASE64URL, $segments[0][0]) !== 2) {
+            return false;
+        }
+        foreach (array_slice($segments, 1) as $segment) {
+            if ((strpos(self::TCF_BASE64URL, $segment[0]) >> 3) === 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Deletes the stored TCF Vendor String when it is a copy of the old
+     * built-in string, and keeps any other value. Hooked on
+     * plugins_loaded, so the copy is gone before any page is built. The
+     * length is compared first, so the digest is only worked out for a
+     * value that could match.
+     */
+    public static function pmp_remove_old_default_tcf_vendor_string() {
+        $value = get_option(Options::PMP_TCF_VENDOR_STRING, '');
+        if (is_string($value)
+            && strlen($value) === self::PMP_OLD_DEFAULT_TCF_VENDOR_STRING_LENGTH
+            && hash('sha256', $value) ===
+                self::PMP_OLD_DEFAULT_TCF_VENDOR_STRING_SHA256) {
+            delete_option(Options::PMP_TCF_VENDOR_STRING);
+        }
     }
 
     /**
@@ -1152,9 +1374,11 @@ class FiftyoneService {
                 "value" => ""
             ]
         ];
-        if (Pipeline::$data) {
-            foreach (Pipeline::$data["properties"] as $dataKey =>
-                $engineProperties) {
+        // The list comes from the stored pipeline, as no admin request is
+        // processed.
+        $storedProperties = Pipeline::stored_engine_properties();
+        if ($storedProperties) {
+            foreach ($storedProperties as $dataKey => $engineProperties) {
                 foreach ($engineProperties as $property) {
                     $propertySelect[] = array(
                         "label" => strtolower(
@@ -1251,6 +1475,7 @@ class FiftyoneService {
 
     public function delete_pipeline_options() {
         delete_option(Options::RESOURCE_KEY);
+        delete_option(Options::LICENSE_KEY);
         delete_option(Options::PIPELINE);
         delete_option(Options::PIPELINE_ENABLE);
         delete_option(Options::SESSION_INVALIDATED);

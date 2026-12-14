@@ -17,21 +17,29 @@ jobs:
       repo-name: ${{ github.event.repository.name }}
       org-name: ${{ github.event.repository.owner.login }}
       dryrun: ${{ inputs.dryrun || false }}
-    secrets:
-      token: ${{ secrets.ACCESS_TOKEN }}
+    secrets: inherit
+
+  PackageUpdate:
+    if: ${{ !cancelled() }}
+    needs: SubmoduleUpdate
+    name: Nightly Package Update
+    uses: 51Degrees/common-ci/.github/workflows/nightly-package-update.yml@main
+    with:
+      repo-name: ${{ github.event.repository.name }}
+      org-name: ${{ github.event.repository.owner.login }}
+      dryrun: ${{ inputs.dryrun || false }}
+    secrets: inherit
 
   PullRequests:
     if: ${{ !cancelled() }}
-    needs: SubmoduleUpdate
+    needs: [SubmoduleUpdate, PackageUpdate]
     name: Nightly Pull Requests
     uses: 51Degrees/common-ci/.github/workflows/nightly-pull-requests.yml@main
     with:
       repo-name: ${{ github.event.repository.name }}
       org-name: ${{ github.event.repository.owner.login }}
       dryrun: ${{ inputs.dryrun || false }}
-    secrets:
-      token: ${{ secrets.ACCESS_TOKEN }}
-      TestResourceKey: ${{ secrets._51DEGREES_RESOURCE_KEY_BESPOKE }}
+    secrets: inherit
 
   Publish:
     if: ${{ !cancelled() }}
@@ -42,9 +50,4 @@ jobs:
       repo-name: ${{ github.event.repository.name }}
       org-name: ${{ github.event.repository.owner.login }}
       dryrun: ${{ inputs.dryrun || false }}
-    secrets:
-      token: ${{ secrets.ACCESS_TOKEN }}
-      TestResourceKey: ${{ secrets._51DEGREES_RESOURCE_KEY_BESPOKE }}
-      WordpressSvnUrl: ${{ vars.SVN_URL }}
-      WordpressSvnUser: ${{ secrets.SVN_USER }}
-      WordpressSvnPassword: ${{ secrets.SVN_PASSWORD }}
+    secrets: inherit

@@ -1,4 +1,4 @@
-# Selenium Tests — 51Degrees WordPress Plugin
+# Selenium Tests for the 51Degrees WordPress Plugin
 
 End-to-end tests verifying plugin behaviour from a browser / HTTP-client perspective.
 
@@ -20,7 +20,7 @@ pip install -r requirements.txt
 
 ### Permalink tests
 
-Covers the fix for [issue #34](https://github.com/51Degrees/pipeline-wordpress/issues/34)
+Covers the fix for [issue #34](https://github.com/51Degrees/51degrees-wordpress/issues/34)
 where plain permalinks caused the `/json` endpoint to 404.
 
 ```bash
@@ -32,7 +32,7 @@ All 5 permalink types are tested: plain, day_and_name, month_and_name, numeric, 
 ### Robots.txt enforcement tests
 
 ```bash
-RESOURCE_KEY=<your-key> python -m pytest test_robots_txt.py -v
+_51DEGREES_RESOURCE_KEY=<your-key> python -m pytest test_robots_txt.py -v
 ```
 
 These tests use `requests` directly (no browser needed) to spoof
@@ -46,6 +46,16 @@ Verifies five enforcement scenarios:
 4. More-specific `Allow` path overrides less-specific `Disallow`
 5. More-specific `Disallow` path overrides less-specific `Allow`
 
+### Human Confidence tests
+
+```bash
+_51DEGREES_RESOURCE_KEY=<your-key> _51DEGREES_LICENSE_KEY=<your-license-key> python -m pytest test_human_confidence.py -v
+```
+
+These save both keys on the Setup tab, load a page in a real browser and
+check that the site redeems the page's sealed result to a HumanConfidence
+of High, Medium or Low. The License Key is removed again when they end.
+
 ## Configuration
 
 | Environment Variable | Default                    | Description                                                  |
@@ -54,4 +64,5 @@ Verifies five enforcement scenarios:
 | `WP_ADMIN_USER`      | `admin`                    | WordPress admin username                                     |
 | `WP_ADMIN_PASS`      | `admin`                    | WordPress admin password                                     |
 | `SELENIUM_URL`       | `http://localhost:4444`    | Selenium WebDriver URL (permalink tests only)                |
-| `RESOURCE_KEY`       | *(required for robots.txt)*| 51Degrees key — must include the **IsCrawler** property      |
+| `_51DEGREES_RESOURCE_KEY` | *(required for robots.txt)*| 51Degrees key, which must include the **IsCrawler** property. The deprecated `RESOURCE_KEY` is read when it is not set. |
+| `_51DEGREES_LICENSE_KEY` | *(required for Human Confidence)* | License Key valid for Human Confidence. The Resource Key must include **HumanConfidence**. |

@@ -128,8 +128,10 @@ class Fiftyonedegrees_Custom_Dimensions extends WP_List_Table
 
     public function prepare_items()
     {
-        $result = Pipeline::$data;
-        if (!$result) {
+        // The list comes from the stored pipeline, as no admin request is
+        // processed.
+        $storedProperties = Pipeline::stored_engine_properties();
+        if (!$storedProperties) {
             return;
         }
 
@@ -145,7 +147,7 @@ class Fiftyonedegrees_Custom_Dimensions extends WP_List_Table
         $results    = [];
         $ga_results = [];
 
-        foreach ($result['properties'] as $dataKey => $properties) {
+        foreach ($storedProperties as $dataKey => $properties) {
             foreach ($properties as $property) {
                 $name = strtolower((string) $property['name']);
                 if (strpos($name, 'javascript') !== false

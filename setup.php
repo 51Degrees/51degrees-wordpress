@@ -51,7 +51,7 @@
 
     <p>
         To get started visit
-        <a href="https://configure.51degrees.com/zHPMyDk6?utm_source=code&utm_medium=comment&utm_campaign=pipeline-wordpress&utm_content=setup.php&utm_term=body" target="_blank">the Configurator</a>
+        <a href="https://51degrees.com/configure/zHPMyDk6?utm_source=code&utm_medium=comment&utm_campaign=51degrees-wordpress&utm_content=setup.php&utm_term=body" target="_blank">the configuration page</a>
         to get a 51Degrees Resource Key for the device detection properties you
         want to get access to.
         </br>
@@ -62,7 +62,7 @@
         </br>
         For more information on how to use our Configurator, view our explainer
         video
-        <a href="https://51degrees.com/documentation/_concepts__configurator.html?utm_source=code&utm_medium=comment&utm_campaign=pipeline-wordpress&utm_content=setup.php&utm_term=body" target="_blank">
+        <a href="https://51degrees.com/documentation/_concepts__configurator.html?utm_source=code&utm_medium=comment&utm_campaign=51degrees-wordpress&utm_content=setup.php&utm_term=body" target="_blank">
             here
         </a>.
     </p>
@@ -75,6 +75,23 @@
                 </th>
                 <td>
                     <input name="<?php echo Options::RESOURCE_KEY; ?>" type="text" id="<?php echo Options::RESOURCE_KEY; ?>" value="<?php echo esc_attr(get_option(Options::RESOURCE_KEY));?>" class="regular-text">
+                </td>
+            </tr>
+            <tr>
+                <th scope="row">
+                    <label for="<?php echo Options::LICENSE_KEY; ?>">License Key</label>
+                </th>
+                <td>
+                    <input name="<?php echo Options::LICENSE_KEY; ?>" type="password" id="<?php echo Options::LICENSE_KEY; ?>" value="<?php echo esc_attr(get_option(Options::LICENSE_KEY, ''));?>" class="regular-text" autocomplete="off">
+                    <p class="description">
+                        Optional. With a License Key valid for Human Confidence,
+                        and a Resource Key that includes HumanConfidence, the
+                        plugin gives each visitor's HumanConfidence and
+                        HumanConfidenceSource. Get a License Key from
+                        <a href="https://51degrees.com/configure/?utm_source=code&utm_medium=comment&utm_campaign=51degrees-wordpress&utm_content=setup.php&utm_term=license-key" target="_blank">the Configurator</a>.
+                        The plugin sends the License Key only to the 51Degrees
+                        cloud, and never puts it in a page.
+                    </p>
                 </td>
             </tr>
             <tr>

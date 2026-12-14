@@ -8,7 +8,8 @@ on:
         type: boolean
         description: Dry Run
   schedule:
-    - cron: '0 0 1 * *'
+    # The copyright year only changes once a year, so this runs on 1 January.
+    - cron: '0 0 1 1 *'
 
 jobs:
   Monthly_Copyright_Update:
@@ -17,5 +18,4 @@ jobs:
       repo-name: ${{ github.event.repository.name }}
       org-name: ${{ github.event.repository.owner.login }}
       dryrun: ${{ inputs.dryrun || false }}
-    secrets:
-      token: ${{ secrets.ACCESS_TOKEN }}
+    secrets: inherit

@@ -3,7 +3,7 @@
   bootstrap="tests/bootstrap.php"
   defaultTestSuite="Unit">
   <php>
-    <env name="RESOURCEKEY" value="!!YOUR_RESOURCE_KEY!!"/>
+    <env name="_51DEGREES_RESOURCE_KEY" value="!!YOUR_RESOURCE_KEY!!"/>
     <const name="FIFTYONEDEGREES_PLUGIN_DIR" value= ""/>
     <const name="FIFTYONEDEGREES_PLUGIN_URL" value="http://example.test/plugin/"/>
     <const name="FIFTYONEDEGREES_CUSTOM_DIMENSION_SCOPE" value= "HIT"/>
@@ -18,6 +18,7 @@
     <testsuite name="Unit">
       <file>tests/HookTests.php</file>
       <file>tests/RenderTests.php</file>
+      <file>tests/DocumentationTests.php</file>
       <file>tests/EditorTests.php</file>
       <file>tests/GaServiceTests.php</file>
       <file>tests/GaTrackingGtagTests.php</file>
@@ -39,6 +40,10 @@
       <file>tests/Ga4AuthErrorTests.php</file>
       <file>tests/Ga4PropertyServiceTests.php</file>
       <file>tests/Ga4DimensionServiceTests.php</file>
+      <file>tests/HumanConfidenceTests.php</file>
+      <file>tests/SessionCookieTests.php</file>
+      <file>tests/ConsentApiTests.php</file>
+      <file>tests/StoredPropertiesTests.php</file>
     </testsuite>
     <testsuite name="Integration">
       <file>tests/PipelineTests.php</file>

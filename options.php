@@ -40,6 +40,13 @@ class Options
     const RESOURCE_KEY = "fiftyonedegrees_resource_key";
 
     /**
+     * Key for storing the License Key the pipeline redeems Human Confidence
+     * with. The plugin sends it only to the 51Degrees cloud, and never puts
+     * it in a page.
+     */
+    const LICENSE_KEY = "fiftyonedegrees_license_key";
+
+    /**
      * Key for storing a flag indicating whether the Resource Key
      * option has been updated.
      */

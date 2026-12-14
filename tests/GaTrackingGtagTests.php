@@ -548,6 +548,94 @@ class GaTrackingGtagTests extends TestCase
         }
     }
 
+    // ─── Consent for statistics ─────────────────────────────────────────
+
+    public function testGtagJsLoadsOnlyFromTheConsentCheck()
+    {
+        // The page has no script tag for gtag.js. The fragment adds it
+        // only once Google Analytics may start.
+        $this->options[Options::GA_MEASUREMENT_ID] = 'G-ABC123';
+
+        $result = (new Fiftyonedegrees_Tracking_Gtag())->output_ga_tracking_code();
+
+        $this->assertStringNotContainsString('<script async src=', $result);
+        $this->assertMatchesRegularExpression(
+            "/function fodGaStart\\(\\) \\{.*loader\\.src = 'https:\\/\\/www\\.googletagmanager\\.com\\/gtag\\/js\\?id=G-ABC123'.*gtag\\('config', fodMeasurementId.*gtag\\('event', 'fod'.*\\n            \\}/s",
+            $result,
+            'gtag.js, the configuration and the fod event all wait for fodGaStart');
+    }
+
+    public function testGoogleAnalyticsWaitsForConsentToStatistics()
+    {
+        $this->options[Options::GA_MEASUREMENT_ID] = 'G-ABC123';
+
+        $result = (new Fiftyonedegrees_Tracking_Gtag())->output_ga_tracking_code();
+
+        $this->assertStringContainsString(
+            "typeof window.wp_has_consent !== 'function' ||\n                    window.wp_has_consent('statistics')",
+            $result,
+            'starts where the WP Consent API is missing or gives consent for statistics');
+        $this->assertStringContainsString("document.addEventListener('wp_consent_type_defined'", $result);
+        $this->assertStringContainsString("document.addEventListener('DOMContentLoaded', fodGaDecide)", $result);
+    }
+
+    public function testGoogleAnalyticsStartsWhenStatisticsIsAllowedOnThePage()
+    {
+        $this->options[Options::GA_MEASUREMENT_ID] = 'G-ABC123';
+
+        $result = (new Fiftyonedegrees_Tracking_Gtag())->output_ga_tracking_code();
+
+        $this->assertMatchesRegularExpression(
+            "/document\\.addEventListener\\('wp_listen_for_consent_change', function \\(e\\) \\{\\s*if \\(e\\.detail && e\\.detail\\.statistics === 'allow'\\) \\{ fodGaStart\\(\\); \\}/",
+            $result);
+    }
+
+    public function testTheFodEventGoesAtOnceWhereThePageHasLoaded()
+    {
+        // Consent given after the page has loaded still sends the event.
+        $this->options[Options::GA_MEASUREMENT_ID] = 'G-ABC123';
+
+        $fresh = (new Fiftyonedegrees_Tracking_Gtag())->output_gtag_code();
+        $tagged = (new Fiftyonedegrees_Tracking_Gtag())->output_gtag_code_tagged_property();
+
+        foreach ([$fresh, $tagged] as $code) {
+            $this->assertStringContainsString(
+                "if (document.readyState === 'complete') { send(); } else { window.addEventListener('load', send); }",
+                $code);
+        }
+    }
+
+    public function testAFragmentFromAnEarlierVersionIsMadeAgain()
+    {
+        $this->options[Options::GA_MEASUREMENT_ID] = 'G-ABC123';
+        $this->options[Options::GA_JS] = '<!-- 51Degrees WordPress Plugin (GA4 emitter v2.0.0) -->';
+        $saved = [];
+        Functions\when('update_option')->alias(function ($key, $value) use (&$saved) {
+            $saved[$key] = $value;
+        });
+
+        Fiftyonedegrees_Tracking_Gtag::refresh_saved_fragment();
+
+        $this->assertArrayHasKey(Options::GA_JS, $saved);
+        $this->assertStringContainsString("window.wp_has_consent('statistics')", $saved[Options::GA_JS]);
+    }
+
+    public function testACurrentFragmentOrNoneIsLeftAsItIs()
+    {
+        $this->options[Options::GA_MEASUREMENT_ID] = 'G-ABC123';
+        $updated = false;
+        Functions\when('update_option')->alias(function () use (&$updated) {
+            $updated = true;
+        });
+
+        $this->options[Options::GA_JS] = (new Fiftyonedegrees_Tracking_Gtag())->output_ga_tracking_code();
+        Fiftyonedegrees_Tracking_Gtag::refresh_saved_fragment();
+        $this->options[Options::GA_JS] = '';
+        Fiftyonedegrees_Tracking_Gtag::refresh_saved_fragment();
+
+        $this->assertFalse($updated);
+    }
+
     // ─── No file regeneration ───────────────────────────────────────────
 
     public function testNoCallToFopenOrFwriteInSourceFile()

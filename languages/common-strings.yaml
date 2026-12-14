@@ -11,7 +11,7 @@ common:
 
   cloud:
     # (HTML) Shown when the cloud responded with a non-2xx status (e.g. 400 errors-envelope, 401 expired key, 5xx).
-    rejected: '<strong>51Degrees Cloud rejected the request.</strong> Check your resource key and subscription at <a href="https://configure.51degrees.com/?utm_source=code&utm_medium=comment&utm_campaign=pipeline-wordpress&utm_content=languages-common-strings.yaml&utm_term=rejected" target="_blank">configure.51degrees.com</a>.'
+    rejected: '<strong>51Degrees Cloud rejected the request.</strong> Check your resource key and subscription at <a href="https://51degrees.com/configure/?utm_source=code&utm_medium=comment&utm_campaign=51degrees-wordpress&utm_content=languages-common-strings.yaml&utm_term=rejected" target="_blank">51degrees.com/configure</a>.'
     # (HTML) Shown when the cloud is unreachable (network failure / timeout).
     unreachable: '<strong>51Degrees Cloud unreachable.</strong> The plugin will retry automatically.'
     # (plain text) Appended to the notices above; %s is the cloud host actually

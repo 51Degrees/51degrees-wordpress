@@ -70,7 +70,7 @@ class Fiftyonedegrees_Tracking_Gtag {
     public const OWNERSHIP_SENTINEL = '__fod51d_owns_config';
 
     public $name = 'gtag';
-    public $version = '2.0.0';
+    public $version = '2.1.0';
 
     public function __construct() {}
 
@@ -208,6 +208,26 @@ class Fiftyonedegrees_Tracking_Gtag {
     }
 
     /**
+     * Makes the saved head fragment again where it was made by an earlier
+     * version of this class, so a site that enabled Google Analytics before
+     * an update prints the current fragment. The fragment names the version
+     * that made it.
+     *
+     * @return void
+     */
+    public static function refresh_saved_fragment() {
+        $saved = get_option(Options::GA_JS);
+        if (empty($saved)) {
+            return;
+        }
+        $gtag = new self();
+        if (strpos($saved, '(GA4 emitter v' . $gtag->version . ')') !== false) {
+            return;
+        }
+        update_option(Options::GA_JS, $gtag->output_ga_tracking_code());
+    }
+
+    /**
      * Top-of-page entry: returns the full head fragment containing
      * the GA4 loader script + the two self-gating IIFEs. Returns the
      * empty string when GA_MEASUREMENT_ID is not set so the wp_head
@@ -223,11 +243,62 @@ class Fiftyonedegrees_Tracking_Gtag {
         ob_start();
         echo "\n\t<!-- 51Degrees WordPress Plugin (GA4 emitter v"
             . esc_html($this->version) . ") -->\n";
-        echo "\t" . '<script async src="https://www.googletagmanager.com/gtag/js?id='
-            . esc_attr($measurement_id) . '"></script>' . "\n";
         echo "\t<script>\n";
+        ?>
+        (function () {
+            var fodGaStarted = false;
+
+            // Loads gtag.js and sends the configuration and the fod event,
+            // once.
+            function fodGaStart() {
+                if (fodGaStarted) { return; }
+                fodGaStarted = true;
+                var loader = document.createElement('script');
+                loader.async = true;
+                loader.src = '<?php echo esc_js('https://www.googletagmanager.com/gtag/js?id=' . $measurement_id); ?>';
+                document.head.appendChild(loader);
+<?php
         echo $this->output_gtag_code();
         echo $this->output_gtag_code_tagged_property();
+        ?>
+            }
+
+            // Google Analytics needs consent for statistics where the WP
+            // Consent API is installed. With no consent banner plugin the
+            // API answers that consent is given, and without the API
+            // Google Analytics starts as soon as the page is read.
+            function fodGaMayStart() {
+                return typeof window.wp_has_consent !== 'function' ||
+                    window.wp_has_consent('statistics');
+            }
+
+            function fodGaDecide() {
+                var api = window.consent_api || {};
+                if ((api.waitfor_consent_hook || window.waitfor_consent_hook) &&
+                    typeof window.wp_consent_type === 'undefined') {
+                    document.addEventListener('wp_consent_type_defined', function () {
+                        if (fodGaMayStart()) { fodGaStart(); }
+                    });
+                    return;
+                }
+                if (fodGaMayStart()) { fodGaStart(); }
+            }
+
+            // Consent given on this page starts Google Analytics without a
+            // reload.
+            document.addEventListener('wp_listen_for_consent_change', function (e) {
+                if (e.detail && e.detail.statistics === 'allow') { fodGaStart(); }
+            });
+
+            // The WP Consent API's script loads in the page footer, so the
+            // decision waits until the page has been read.
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', fodGaDecide);
+            } else {
+                fodGaDecide();
+            }
+        })();
+<?php
         echo "\t</script>\n";
         echo "\t<!-- End 51Degrees WordPress Plugin -->\n\n";
         return ob_get_clean();
@@ -290,7 +361,11 @@ class Fiftyonedegrees_Tracking_Gtag {
             // pushed into dataLayer.
             window['<?php echo self::OWNERSHIP_SENTINEL; ?>'] = true;
 
-            window.addEventListener('load', function () {
+            // The fod event goes once the page has loaded, at once where
+            // it has loaded already.
+            (function (send) {
+                if (document.readyState === 'complete') { send(); } else { window.addEventListener('load', send); }
+            })(function () {
                 var update = function (data) {
                     gtag('event', 'fod', {
 <?php echo $event_block; ?>
@@ -367,7 +442,11 @@ class Fiftyonedegrees_Tracking_Gtag {
             // this measurement id.
             if (!fodIsAlreadyConfigured()) { return; }
 
-            window.addEventListener('load', function () {
+            // The fod event goes once the page has loaded, at once where
+            // it has loaded already.
+            (function (send) {
+                if (document.readyState === 'complete') { send(); } else { window.addEventListener('load', send); }
+            })(function () {
                 var update = function (data) {
                     <?php if ($set_lines !== '') { ?>
                     gtag('set', fodMeasurementId, {

@@ -566,6 +566,67 @@ class HookTests extends TestCase {
             return $default;
         });
         Pipeline::reset();
+        Functions\when('is_admin')->justReturn(false);
+        $_SERVER['REQUEST_URI'] = '/a-page/';
+        Functions\when('home_url')->alias(function($path = '') {
+            return 'https://site.example' . $path;
+        });
+        FiftyoneService::fiftyonedegrees_init();
+        $this->assertNotNull(Pipeline::$data);
+    }
+
+    /**
+     * Processing an admin page, or a request for the site icon, calls the
+     * cloud for a result nothing reads, so neither is processed. A page
+     * still is.
+     */
+    public function testAdminAndSiteIconRequestsAreNotProcessed() {
+        Functions\when('get_option')->alias(function($arg, $default = null) {
+            if ($arg === Options::PIPELINE_ENABLE) return 'on';
+            if ($arg === Options::PIPELINE) return HookTests::$pipeline;
+            return $default;
+        });
+        Functions\when('home_url')->alias(function($path = '') {
+            return 'https://site.example' . $path;
+        });
+
+        Functions\when('wp_doing_ajax')->justReturn(false);
+        Functions\when('is_admin')->justReturn(true);
+        $_SERVER['REQUEST_URI'] = '/wp-admin/';
+        Pipeline::reset();
+        FiftyoneService::fiftyonedegrees_init();
+        $this->assertNull(Pipeline::$data, 'an admin request');
+
+        Functions\when('is_admin')->justReturn(false);
+        $_SERVER['REQUEST_URI'] = '/favicon.ico';
+        Pipeline::reset();
+        FiftyoneService::fiftyonedegrees_init();
+        $this->assertNull(Pipeline::$data, 'the site icon');
+
+        $_SERVER['REQUEST_URI'] = '/favicon.ico.html';
+        Pipeline::reset();
+        FiftyoneService::fiftyonedegrees_init();
+        $this->assertNotNull(Pipeline::$data, 'a page');
+    }
+
+    /**
+     * An admin-ajax request is processed, as a theme's own code may read a
+     * result there.
+     */
+    public function testAdminAjaxRequestsAreStillProcessed() {
+        Functions\when('get_option')->alias(function($arg, $default = null) {
+            if ($arg === Options::PIPELINE_ENABLE) return 'on';
+            if ($arg === Options::PIPELINE) return HookTests::$pipeline;
+            return $default;
+        });
+        Functions\when('home_url')->alias(function($path = '') {
+            return 'https://site.example' . $path;
+        });
+        Functions\when('is_admin')->justReturn(true);
+        Functions\when('wp_doing_ajax')->justReturn(true);
+        $_SERVER['REQUEST_URI'] = '/wp-admin/admin-ajax.php';
+
+        Pipeline::reset();
         FiftyoneService::fiftyonedegrees_init();
         $this->assertNotNull(Pipeline::$data);
     }
