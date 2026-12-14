@@ -188,11 +188,31 @@ class FiftyoneService {
             return;
         }
 
+        // Nothing the plugin does reads a result on an admin page or on a
+        // request for the site icon, so neither calls the cloud. An
+        // admin-ajax request is still processed, as a theme's own code may
+        // read a result there.
+        if ((is_admin() && !wp_doing_ajax()) || self::is_site_icon_request()) {
+            return;
+        }
+
         // Error logging happens inside process().
         Pipeline::process();
 
     }
       
+    /**
+     * Whether the request is for the site icon at the site's root, which
+     * browsers ask for on their own and WordPress answers without a page.
+     *
+     * @return bool
+     */
+    private static function is_site_icon_request() {
+        $path = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+        return is_string($path) &&
+            $path === parse_url(home_url('/favicon.ico'), PHP_URL_PATH);
+    }
+
     /**
      * Whether the request is for the plugin's REST route given, with pretty
      * or plain permalinks. WordPress works out the route only after init.
@@ -1354,9 +1374,11 @@ class FiftyoneService {
                 "value" => ""
             ]
         ];
-        if (Pipeline::$data) {
-            foreach (Pipeline::$data["properties"] as $dataKey =>
-                $engineProperties) {
+        // The list comes from the stored pipeline, as no admin request is
+        // processed.
+        $storedProperties = Pipeline::stored_engine_properties();
+        if ($storedProperties) {
+            foreach ($storedProperties as $dataKey => $engineProperties) {
                 foreach ($engineProperties as $property) {
                     $propertySelect[] = array(
                         "label" => strtolower(
